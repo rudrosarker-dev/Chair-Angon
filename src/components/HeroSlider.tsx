@@ -90,7 +90,7 @@ export function HeroSlider({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      className="relative w-full h-[70vh] min-h-[460px] lg:h-screen lg:min-h-[640px] max-h-[960px] overflow-hidden select-none touch-pan-y cursor-grab active:cursor-grabbing bg-[#111111]"
+      className="relative w-full h-[70vh] min-h-[460px] lg:h-screen lg:min-h-[640px] max-h-[960px] overflow-hidden select-none touch-pan-y cursor-grab active:cursor-grabbing warm-banner-shimmer"
     >
       {/* Slides Track */}
       <div

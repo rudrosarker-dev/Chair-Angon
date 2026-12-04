@@ -17,7 +17,7 @@ import { BrandLogo, BrandMark } from '../components/BrandLogo';
 import { SafeImage } from '../components/SafeImage';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
-import { validateImageUpload } from '../utils/security';
+import { compressImageUpload } from '../utils/imageOptimizer';
 
 export function AdminMediaModule() {
   const { state, updateState, addMediaItem, deleteMediaItem, pushToast } = useCms();
@@ -28,31 +28,27 @@ export function AdminMediaModule() {
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
 
-  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const validation = validateImageUpload(file);
-    if (!validation.ok) {
-      pushToast(validation.error || 'Upload rejected', 'error');
-      e.target.value = '';
+    const result = await compressImageUpload(file, 1600, 0.84);
+    if (!result.ok || !result.dataUrl) {
+      pushToast(result.error || 'Upload rejected', 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        addMediaItem({
-          id: `m-${Date.now()}`,
-          name: file.name,
-          url: reader.result,
-          mimeType: file.type,
-          sizeBytes: file.size,
-          category: 'Uploaded',
-          createdAt: new Date().toISOString(),
-        });
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    const savedKb = Math.max(1, Math.round((result.sizeBytes || 0) / 1024));
+    const origKb = Math.max(1, Math.round((result.originalBytes || file.size) / 1024));
+    addMediaItem({
+      id: `m-${Date.now()}`,
+      name: file.name.replace(/\.[^.]+$/, '.webp'),
+      url: result.dataUrl,
+      mimeType: result.mimeType || 'image/webp',
+      sizeBytes: result.sizeBytes || file.size,
+      category: 'Uploaded WebP',
+      createdAt: new Date().toISOString(),
+    });
+    pushToast(`Optimized WebP (${origKb} KB → ${savedKb} KB)`, 'success');
   };
 
   const handleAddUrl = (e: React.FormEvent) => {

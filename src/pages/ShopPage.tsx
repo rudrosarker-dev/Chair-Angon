@@ -167,7 +167,7 @@ export function ShopPage({ categorySlug }: { categorySlug?: string }) {
       />
 
       {/* Full-Width Edge-to-Edge Editorial Image Overlay Banner */}
-      <section className="relative w-full h-[240px] sm:h-[320px] lg:h-[380px] overflow-hidden bg-[#111111]">
+      <section className="relative w-full h-[240px] sm:h-[320px] lg:h-[380px] overflow-hidden warm-banner-shimmer">
         <SafeImage
           src={currentCategory?.heroImage || state.heroSlides[0]?.imageUrl}
           alt={pageTitle}

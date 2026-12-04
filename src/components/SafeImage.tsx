@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { sanitizeSafeImageSrc } from '../utils/security';
 import { BrandMark } from './BrandLogo';
 
@@ -12,9 +12,9 @@ interface SafeImageProps {
 }
 
 /**
- * Zero-Broken-Image resilient image renderer.
- * Always specifies referrerPolicy="no-referrer" and gracefully renders an editorial
- * fallback surface with the CHAIR ANGAN mark if an image fails to load.
+ * Zero-Broken-Image & Zero-Black-Flash resilient image renderer.
+ * - Cached images display instantaneously in 0ms without opacity flicker.
+ * - Uncached network images fade smoothly over a warm editorial surface.
  */
 export function SafeImage({
   src,
@@ -24,8 +24,20 @@ export function SafeImage({
   loading = 'lazy',
   fetchPriority,
 }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
   const safeSrc = sanitizeSafeImageSrc(src);
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(() => Boolean(safeSrc && safeSrc.startsWith('data:')));
+
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(Boolean(safeSrc && safeSrc.startsWith('data:')));
+  }, [safeSrc]);
+
+  const imgRefCallback = useCallback((el: HTMLImageElement | null) => {
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, []);
 
   if (!safeSrc || failed) {
     return (
@@ -44,13 +56,16 @@ export function SafeImage({
 
   return (
     <img
+      ref={imgRefCallback}
       src={safeSrc}
       alt={alt}
       loading={loading}
+      decoding="async"
       fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
+      onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={className}
+      className={`${className} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
     />
   );
 }

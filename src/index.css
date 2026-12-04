@@ -155,6 +155,22 @@
   animation: slideInLeft 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes warmShimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* Warm architectural walnut-stone shimmer for Hero & Shop banners (eliminates pitch-black flash) */
+.warm-banner-shimmer {
+  background: linear-gradient(110deg, #3E362E 20%, #4F453B 38%, #3E362E 56%);
+  background-size: 220% 100%;
+  animation: warmShimmer 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

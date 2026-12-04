@@ -222,8 +222,8 @@ export function securityHeadersMiddleware(_req: Request, res: Response, next: Ne
     [
       "default-src 'self'",
       "script-src 'self' https://connect.facebook.net https://www.googletagmanager.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com data:",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
       "img-src 'self' data: https:",
       "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com",
       "frame-ancestors 'none'",

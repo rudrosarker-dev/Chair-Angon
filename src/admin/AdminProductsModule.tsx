@@ -5,7 +5,7 @@ import { IMG } from '../data/seedData';
 import { useCms } from '../store/cmsStore';
 import type { Category, Product } from '../types/cms';
 import { formatBDT } from '../utils/commerce';
-import { validateImageUpload } from '../utils/security';
+import { compressImageUpload } from '../utils/imageOptimizer';
 import { RichTextEditor } from './RichTextEditor';
 
 function slugify(str: string): string {
@@ -91,26 +91,22 @@ export function AdminProductsModule() {
     });
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !editingProduct) return;
-    const check = validateImageUpload(file);
-    if (!check.ok) {
-      pushToast(check.error || 'Upload blocked', 'error');
+    const result = await compressImageUpload(file, 1400, 0.84);
+    if (!result.ok || !result.dataUrl) {
+      pushToast(result.error || 'Upload blocked', 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setEditingProduct({
-          ...editingProduct,
-          images: [...editingProduct.images, reader.result],
-        });
-        pushToast('Image uploaded safely', 'success');
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    const savedKb = Math.max(1, Math.round((result.sizeBytes || 0) / 1024));
+    const origKb = Math.max(1, Math.round((result.originalBytes || file.size) / 1024));
+    setEditingProduct({
+      ...editingProduct,
+      images: [...editingProduct.images, result.dataUrl],
+    });
+    pushToast(`Image optimized to WebP (${origKb} KB → ${savedKb} KB)`, 'success');
   };
 
   const handleSaveProduct = (e: React.FormEvent) => {

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, Loader2, Trash2, Upload, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 import { useCms } from '../store/cmsStore';
-import { validateImageUpload } from '../utils/security';
+import { compressImageUpload } from '../utils/imageOptimizer';
 
 export function ImagePickerField({
   label,
@@ -17,33 +17,35 @@ export function ImagePickerField({
 }) {
   const { state, addMediaItem, pushToast } = useCms();
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [compressing, setCompressing] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const check = validateImageUpload(file);
-    if (!check.ok) {
-      pushToast(check.error || 'Image rejected', 'error');
-      e.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        addMediaItem({
-          id: `m-${Date.now()}`,
-          name: file.name,
-          url: reader.result,
-          mimeType: file.type,
-          sizeBytes: file.size,
-          category: 'Page Builder',
-          createdAt: new Date().toISOString(),
-        });
-        onChange(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    setCompressing(true);
+    try {
+      const result = await compressImageUpload(file, 1600, 0.84);
+      if (!result.ok || !result.dataUrl) {
+        pushToast(result.error || 'Image rejected', 'error');
+        return;
+      }
+      const savedKb = Math.max(1, Math.round((result.sizeBytes || 0) / 1024));
+      const origKb = Math.max(1, Math.round((result.originalBytes || file.size) / 1024));
+      addMediaItem({
+        id: `m-${Date.now()}`,
+        name: file.name.replace(/\.[^.]+$/, '.webp'),
+        url: result.dataUrl,
+        mimeType: result.mimeType || 'image/webp',
+        sizeBytes: result.sizeBytes || file.size,
+        category: 'Optimized WebP',
+        createdAt: new Date().toISOString(),
+      });
+      onChange(result.dataUrl);
+      pushToast(`Optimized to crisp WebP (${origKb} KB → ${savedKb} KB)`, 'success');
+    } finally {
+      setCompressing(false);
+    }
   };
 
   const handleUrlInput = (raw: string) => {
@@ -60,12 +62,17 @@ export function ImagePickerField({
         <label className="text-[11px] font-semibold text-[#555B66]">{label}</label>
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111111] text-white text-[11px] font-semibold hover:bg-[#E05A2B] cursor-pointer">
-            <Upload className="w-3 h-3" />
-            <span>Upload Image</span>
+            {compressing ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Upload className="w-3 h-3" />
+            )}
+            <span>{compressing ? 'Optimizing...' : 'Upload & Optimize'}</span>
             <input
               type="file"
+              disabled={compressing}
               accept="image/webp,image/png,image/jpeg,image/avif"
-              onChange={handleFileChange}
+              onChange={(e) => void handleFileChange(e)}
               className="hidden"
             />
           </label>

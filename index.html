@@ -28,11 +28,12 @@
       name="twitter:description"
       content="Free Home Delivery across Bangladesh &amp; Inspect-and-Pay Cash on Delivery on premium chairs and sofas."
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Preload primary hero image to eliminate first-paint banner delay on hard refresh -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="image"
+      href="https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=1800&q=80"
+      fetchpriority="high"
     />
   </head>
   <body class="bg-white text-[#111111] antialiased selection:bg-[#E05A2B]/20 selection:text-[#111111]">
