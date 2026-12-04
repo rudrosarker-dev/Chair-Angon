@@ -91,6 +91,13 @@ export function AdminOrdersModule() {
       assignCourier(order.id, partner, `OWN-${order.id.slice(-4)}`);
       return;
     }
+    if (!hasEdgeProxy) {
+      pushToast(
+        `Hostinger .env-এ ${partner} API Key যুক্ত করলে এখান থেকেই সরাসরি ১-ক্লিকে বুকিং হবে।`,
+        'info'
+      );
+      return;
+    }
     setBookingOrderId(order.id);
     try {
       if (backendStatus.backendActive && backendStatus.dbConfigured) {
@@ -412,28 +419,19 @@ export function AdminOrdersModule() {
                       <span>Courier Booking</span>
                     </div>
 
-                    {hasEdgeProxy ? (
-                      <div className="space-y-1.5">
-                        <button
-                          type="button"
-                          disabled={bookingOrderId === order.id}
-                          onClick={() => void handleApiCourierBook(order, draft.partner)}
-                          className="w-full py-1.5 px-3 bg-[#111111] text-white text-xs font-semibold rounded-lg hover:bg-[#E05A2B] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>
-                            {bookingOrderId === order.id
-                              ? 'Booking via Proxy...'
-                              : `1-Click Proxy Book (${draft.partner})`}
-                          </span>
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-[#555B66]">
-                        Manual + CSV mode (1-Click booking runs via server-side{' '}
-                        <code className="font-mono-tabular">courier-book</code> Edge Function secrets).
-                      </p>
-                    )}
+                    <button
+                      type="button"
+                      disabled={bookingOrderId === order.id}
+                      onClick={() => void handleApiCourierBook(order, draft.partner)}
+                      className="w-full py-1.5 px-3 bg-[#111111] text-white text-xs font-semibold rounded-lg hover:bg-[#E05A2B] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>
+                        {bookingOrderId === order.id
+                          ? 'Booking...'
+                          : `1-Click Book (${draft.partner})`}
+                      </span>
+                    </button>
 
                     <select
                       aria-label={`Courier partner for ${order.id}`}

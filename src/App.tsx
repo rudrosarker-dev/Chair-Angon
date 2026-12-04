@@ -1,22 +1,58 @@
-import { useEffect, useRef } from 'react';
-import { AdminLayout } from './admin/AdminLayout';
-import { CartDrawer } from './components/CartDrawer';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { FloatingContactLauncher } from './components/FloatingContactLauncher';
-import { GoogleAuthModal } from './components/GoogleAuthModal';
-import { QuickViewModal } from './components/QuickViewModal';
 import { StoreFooter } from './components/StoreFooter';
 import { StoreHeader } from './components/StoreHeader';
 import { ToastContainer } from './components/ToastContainer';
 import { RouterProvider, useRouter } from './context/RouterContext';
-import { AccountPage } from './pages/AccountPage';
-import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
-import { BuiltInPolicyPage, ContactPage, CustomCmsPage } from './pages/InfoPages';
-import { OrderSuccessPage } from './pages/OrderSuccessPage';
-import { ProductDetailPage } from './pages/ProductDetailPage';
-import { ShopPage } from './pages/ShopPage';
-import { TrackOrderPage } from './pages/TrackOrderPage';
 import { CmsProvider, useCms } from './store/cmsStore';
+
+// Lazy-loaded routes & drawers for ultra-fast mobile initial bundle
+const AdminLayout = lazy(() =>
+  import('./admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const ShopPage = lazy(() => import('./pages/ShopPage').then((m) => ({ default: m.ShopPage })));
+const ProductDetailPage = lazy(() =>
+  import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const CheckoutPage = lazy(() =>
+  import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage }))
+);
+const AccountPage = lazy(() =>
+  import('./pages/AccountPage').then((m) => ({ default: m.AccountPage }))
+);
+const OrderSuccessPage = lazy(() =>
+  import('./pages/OrderSuccessPage').then((m) => ({ default: m.OrderSuccessPage }))
+);
+const TrackOrderPage = lazy(() =>
+  import('./pages/TrackOrderPage').then((m) => ({ default: m.TrackOrderPage }))
+);
+const BuiltInPolicyPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.BuiltInPolicyPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.ContactPage }))
+);
+const CustomCmsPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.CustomCmsPage }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const QuickViewModal = lazy(() =>
+  import('./components/QuickViewModal').then((m) => ({ default: m.QuickViewModal }))
+);
+const GoogleAuthModal = lazy(() =>
+  import('./components/GoogleAuthModal').then((m) => ({ default: m.GoogleAuthModal }))
+);
+
+function RouteSkeleton() {
+  return (
+    <div className="min-h-[55vh] flex items-center justify-center">
+      <div className="w-7 h-7 rounded-full border-2 border-[#E5E7EB] border-t-[#111111] animate-spin" />
+    </div>
+  );
+}
 
 /**
  * Built-in Storefront Behavior & Analytics Engine:
@@ -60,14 +96,15 @@ function AnalyticsTracker() {
 
 function AppRoutes() {
   const { pathname } = useRouter();
+  const { isCartOpen, quickViewProduct, isAuthModalOpen } = useCms();
 
-  // Admin CMS Portal (no storefront header/footer/floating launcher)
+  // Admin CMS Portal (loaded on-demand; zero bytes sent to regular mobile shoppers)
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return (
-      <>
+      <Suspense fallback={<RouteSkeleton />}>
         <AdminLayout />
         <ToastContainer />
-      </>
+      </Suspense>
     );
   }
 
@@ -105,12 +142,16 @@ function AppRoutes() {
     <div className="min-h-screen flex flex-col bg-white text-[#111111]">
       <AnalyticsTracker />
       <StoreHeader />
-      <div className="flex-1">{renderPage()}</div>
+      <div className="flex-1">
+        <Suspense fallback={<RouteSkeleton />}>{renderPage()}</Suspense>
+      </div>
       <StoreFooter />
       <FloatingContactLauncher />
-      <CartDrawer />
-      <QuickViewModal />
-      <GoogleAuthModal />
+      <Suspense fallback={null}>
+        {isCartOpen && <CartDrawer />}
+        {quickViewProduct && <QuickViewModal />}
+        {isAuthModalOpen && <GoogleAuthModal />}
+      </Suspense>
       <ToastContainer />
     </div>
   );

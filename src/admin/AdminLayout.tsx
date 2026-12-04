@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3,
   ExternalLink,
@@ -20,18 +20,42 @@ import { BrandLogo } from '../components/BrandLogo';
 import { SeoHead } from '../components/SeoHead';
 import { Link } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
-import { AdminContentBuilderModule } from './AdminContentBuilderModule';
-import { AdminCouponsModule, AdminNavigationModule } from './AdminCouponsNavModule';
-import { AdminDashboardModule } from './AdminDashboardModule';
 import { AdminLogin } from './AdminLogin';
-import { AdminMarketingModule, AdminSettingsModule } from './AdminMarketingSettingsModule';
-import {
-  AdminCustomersModule,
-  AdminMediaModule,
-  AdminThemeModule,
-} from './AdminMediaThemeCustomersModule';
-import { AdminOrdersModule } from './AdminOrdersModule';
-import { AdminProductsModule } from './AdminProductsModule';
+
+// Lazy-load each Admin tab so mobile/desktop Admin loads instantaneously
+const AdminDashboardModule = lazy(() =>
+  import('./AdminDashboardModule').then((m) => ({ default: m.AdminDashboardModule }))
+);
+const AdminOrdersModule = lazy(() =>
+  import('./AdminOrdersModule').then((m) => ({ default: m.AdminOrdersModule }))
+);
+const AdminProductsModule = lazy(() =>
+  import('./AdminProductsModule').then((m) => ({ default: m.AdminProductsModule }))
+);
+const AdminCouponsModule = lazy(() =>
+  import('./AdminCouponsNavModule').then((m) => ({ default: m.AdminCouponsModule }))
+);
+const AdminNavigationModule = lazy(() =>
+  import('./AdminCouponsNavModule').then((m) => ({ default: m.AdminNavigationModule }))
+);
+const AdminContentBuilderModule = lazy(() =>
+  import('./AdminContentBuilderModule').then((m) => ({ default: m.AdminContentBuilderModule }))
+);
+const AdminMediaModule = lazy(() =>
+  import('./AdminMediaThemeCustomersModule').then((m) => ({ default: m.AdminMediaModule }))
+);
+const AdminThemeModule = lazy(() =>
+  import('./AdminMediaThemeCustomersModule').then((m) => ({ default: m.AdminThemeModule }))
+);
+const AdminCustomersModule = lazy(() =>
+  import('./AdminMediaThemeCustomersModule').then((m) => ({ default: m.AdminCustomersModule }))
+);
+const AdminMarketingModule = lazy(() =>
+  import('./AdminMarketingSettingsModule').then((m) => ({ default: m.AdminMarketingModule }))
+);
+const AdminSettingsModule = lazy(() =>
+  import('./AdminMarketingSettingsModule').then((m) => ({ default: m.AdminSettingsModule }))
+);
 
 type AdminTab =
   | 'dashboard'
@@ -217,19 +241,27 @@ export function AdminLayout() {
         </div>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
-          {activeTab === 'dashboard' && (
-            <AdminDashboardModule onJumpToModule={(t) => setActiveTab(t as AdminTab)} />
-          )}
-          {activeTab === 'orders' && <AdminOrdersModule />}
-          {activeTab === 'products' && <AdminProductsModule />}
-          {activeTab === 'coupons' && <AdminCouponsModule />}
-          {activeTab === 'navigation' && <AdminNavigationModule />}
-          {activeTab === 'content' && <AdminContentBuilderModule />}
-          {activeTab === 'media' && <AdminMediaModule />}
-          {activeTab === 'theme' && <AdminThemeModule />}
-          {activeTab === 'customers' && <AdminCustomersModule />}
-          {activeTab === 'marketing' && <AdminMarketingModule />}
-          {activeTab === 'settings' && <AdminSettingsModule />}
+          <Suspense
+            fallback={
+              <div className="py-20 flex items-center justify-center">
+                <div className="w-6 h-6 rounded-full border-2 border-[#E5E7EB] border-t-[#111111] animate-spin" />
+              </div>
+            }
+          >
+            {activeTab === 'dashboard' && (
+              <AdminDashboardModule onJumpToModule={(t) => setActiveTab(t as AdminTab)} />
+            )}
+            {activeTab === 'orders' && <AdminOrdersModule />}
+            {activeTab === 'products' && <AdminProductsModule />}
+            {activeTab === 'coupons' && <AdminCouponsModule />}
+            {activeTab === 'navigation' && <AdminNavigationModule />}
+            {activeTab === 'content' && <AdminContentBuilderModule />}
+            {activeTab === 'media' && <AdminMediaModule />}
+            {activeTab === 'theme' && <AdminThemeModule />}
+            {activeTab === 'customers' && <AdminCustomersModule />}
+            {activeTab === 'marketing' && <AdminMarketingModule />}
+            {activeTab === 'settings' && <AdminSettingsModule />}
+          </Suspense>
         </main>
       </div>
     </div>

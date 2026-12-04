@@ -225,31 +225,26 @@ export function StoreHeader() {
               <Link
                 to="/account"
                 ariaLabel="My Account and Orders"
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  isTransparent
-                    ? 'bg-white/20 text-white hover:bg-white/30'
-                    : 'bg-[#F8F9FA] text-[#111111] border border-[#E5E7EB] hover:border-[#111111]'
+                title={`${customerUser.name} — My Account`}
+                className={`p-1.5 rounded-full transition-colors ${
+                  isTransparent ? 'hover:bg-white/15' : 'hover:bg-[#111111]/5'
                 }`}
               >
-                <span className="w-5 h-5 rounded-full bg-[#E05A2B] text-white text-[11px] font-bold flex items-center justify-center">
+                <span className="w-6 h-6 rounded-full bg-[#E05A2B] text-white text-[11px] font-bold flex items-center justify-center">
                   {customerUser.name.charAt(0).toUpperCase()}
                 </span>
-                <span className="max-w-[96px] truncate">{customerUser.name.split(' ')[0]}</span>
               </Link>
             ) : (
               <button
                 type="button"
                 onClick={() => setIsAuthModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  isTransparent
-                    ? 'bg-white text-[#111111] hover:bg-white/90'
-                    : 'bg-[#111111] text-white hover:bg-[#E05A2B]'
+                aria-label="Sign in with Google"
+                title="Sign in"
+                className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  isTransparent ? 'hover:bg-white/15' : 'hover:bg-[#111111]/5'
                 }`}
               >
-                <span className="bg-white p-0.5 rounded-full flex items-center justify-center">
-                  <GoogleGIcon className="w-3 h-3" />
-                </span>
-                <span>Sign in</span>
+                <User className="w-[18px] h-[18px]" />
               </button>
             )}
           </div>
