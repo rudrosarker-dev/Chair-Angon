@@ -1,3 +1,7 @@
+declare global {
+  const __ENABLE_DEMO_MODE__: boolean;
+}
+
 export type OrderStatus =
   | 'Pending'
   | 'Confirmed'
@@ -159,6 +163,8 @@ export interface OrderItemSnapshot {
 
 export interface Order {
   id: string;
+  customerUserId?: string;
+  customerEmail?: string;
   customerName: string;
   phone: string;
   division: string;
@@ -210,14 +216,43 @@ export interface MediaItem {
   createdAt: string;
 }
 
+export interface CustomPageSection {
+  id: string;
+  heading: string;
+  bodyHtml: string;
+  imageUrl?: string;
+  imagePosition?: 'left' | 'right' | 'top' | 'none';
+  ctaLabel?: string;
+  ctaHref?: string;
+}
+
 export interface CustomPage {
   id: string;
   slug: string;
   title: string;
+  eyebrow?: string;
+  subtitle?: string;
+  heroImageUrl?: string;
   metaDescription: string;
   bodyHtml: string;
+  sections?: CustomPageSection[];
+  showInAutoFooter?: boolean;
   isPublished: boolean;
   updatedAt: string;
+}
+
+export interface CustomerAccount {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  phone: string;
+  division: string;
+  district: string;
+  upazila: string;
+  address: string;
+  role?: 'customer' | 'admin';
+  isGoogleVerified: boolean;
 }
 
 export type AnalyticsEventName =
@@ -309,14 +344,20 @@ export interface HomeSectionsConfig {
 
 export interface BuiltInPagesContent {
   aboutTitle: string;
+  aboutBannerUrl?: string;
   aboutBodyHtml: string;
   contactTitle: string;
+  contactBannerUrl?: string;
+  contactHours?: string;
   contactIntroHtml: string;
   privacyTitle: string;
+  privacyBannerUrl?: string;
   privacyBodyHtml: string;
   termsTitle: string;
+  termsBannerUrl?: string;
   termsBodyHtml: string;
   deliveryReturnTitle: string;
+  deliveryReturnBannerUrl?: string;
   deliveryReturnBodyHtml: string;
 }
 

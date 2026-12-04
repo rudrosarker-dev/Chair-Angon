@@ -6,8 +6,12 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   const isGitHubPages = process.env.GITHUB_PAGES === 'true';
+  const enableDemoMode = process.env.VITE_ENABLE_DEMO_ADMIN === 'true';
   return {
     base: isGitHubPages ? '/Chair-Angon/' : '/',
+    define: {
+      __ENABLE_DEMO_MODE__: JSON.stringify(enableDemoMode),
+    },
     plugins: [
       react(),
       tailwindcss(),

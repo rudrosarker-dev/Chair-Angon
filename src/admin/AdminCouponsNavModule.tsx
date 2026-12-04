@@ -1,7 +1,19 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Eye,
+  EyeOff,
+  FileEdit,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useCms } from '../store/cmsStore';
-import type { Coupon, NavItem } from '../types/cms';
+import type { Coupon, CustomPage, NavItem } from '../types/cms';
 import { formatBDT } from '../utils/commerce';
 
 export function AdminCouponsModule() {
@@ -374,14 +386,87 @@ export function AdminCouponsModule() {
 }
 
 export function AdminNavigationModule() {
-  const { state, updateState, pushToast } = useCms();
-  const [locationFilter, setLocationFilter] = useState<'header' | 'footer_company' | 'footer_support'>('header');
+  const { state, updateState, saveCustomPage, setAdminJumpTarget, pushToast } = useCms();
+  const [locationFilter, setLocationFilter] = useState<
+    'header' | 'footer_company' | 'footer_support'
+  >('header');
   const [newLabel, setNewLabel] = useState('');
   const [newHref, setNewHref] = useState('/shop');
 
   const items = state.navigation
     .filter((n) => n.location === locationFilter)
     .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const destinationPresets = [
+    { group: 'Storefront Pages', label: 'Home (/)', href: '/' },
+    { group: 'Storefront Pages', label: 'Shop All (/shop)', href: '/shop' },
+    { group: 'Storefront Pages', label: 'Track Order (/track-order)', href: '/track-order' },
+    { group: 'Storefront Pages', label: 'My Account (/account)', href: '/account' },
+    { group: 'Policy & Info Pages', label: 'About Us (/about)', href: '/about' },
+    { group: 'Policy & Info Pages', label: 'Contact Us (/contact)', href: '/contact' },
+    {
+      group: 'Policy & Info Pages',
+      label: 'Delivery & Return (/delivery-return-policy)',
+      href: '/delivery-return-policy',
+    },
+    { group: 'Policy & Info Pages', label: 'Privacy Policy (/privacy-policy)', href: '/privacy-policy' },
+    { group: 'Policy & Info Pages', label: 'Terms & Conditions (/terms)', href: '/terms' },
+    ...state.categories.map((c) => ({
+      group: 'Categories',
+      label: `Category: ${c.name} (/category/${c.slug})`,
+      href: `/category/${c.slug}`,
+    })),
+    ...state.customPages.map((p) => ({
+      group: 'Custom Pages',
+      label: `Custom Page: ${p.title} (/p/${p.slug})`,
+      href: `/p/${p.slug}`,
+    })),
+  ];
+
+  const handleJumpToDestinationEditor = (href: string, label: string) => {
+    const clean = (href || '').trim();
+    if (clean === '/' || clean === '') {
+      setAdminJumpTarget({ tab: 'content', builderNode: 'hero' });
+      return;
+    }
+    if (
+      clean === '/about' ||
+      clean === '/contact' ||
+      clean === '/privacy-policy' ||
+      clean === '/terms' ||
+      clean === '/delivery-return-policy'
+    ) {
+      setAdminJumpTarget({ tab: 'content', builderNode: 'builtin_pages' });
+      return;
+    }
+    if (clean === '/shop' || clean.startsWith('/category/')) {
+      setAdminJumpTarget({ tab: 'products' });
+      return;
+    }
+    if (clean.startsWith('/p/')) {
+      const slug = clean.replace('/p/', '').split('/')[0];
+      const exists = state.customPages.some((p) => p.slug === slug);
+      if (!exists && slug) {
+        const autoPage: CustomPage = {
+          id: `cp-${Date.now()}`,
+          slug,
+          title: label || slug,
+          eyebrow: state.settings.brandName,
+          subtitle: '',
+          metaDescription: label || slug,
+          bodyHtml: `<p>${label || slug} পেজের বিস্তারিত তথ্য এখানে লিখুন।</p>`,
+          sections: [],
+          showInAutoFooter: false,
+          isPublished: true,
+          updatedAt: new Date().toISOString(),
+        };
+        saveCustomPage(autoPage);
+      }
+      setAdminJumpTarget({ tab: 'content', builderNode: 'custom_pages', customPageSlug: slug });
+      return;
+    }
+    setAdminJumpTarget({ tab: 'content', builderNode: 'custom_pages' });
+  };
 
   const updateItem = (id: string, patch: Partial<NavItem>) => {
     updateState((prev) => ({
@@ -423,17 +508,62 @@ export function AdminNavigationModule() {
     pushToast(`Added "${item.label}" to menu`, 'success');
   };
 
+  const handleCreateDedicatedPageAndLink = () => {
+    const title = newLabel.trim();
+    if (!title) {
+      pushToast('প্রথমে মেনুর নাম (Menu Label) লিখুন।', 'error');
+      return;
+    }
+    const baseSlug =
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `page-${Date.now().toString().slice(-4)}`;
+    const route = `/p/${baseSlug}`;
+
+    const existing = state.customPages.find((p) => p.slug === baseSlug);
+    if (!existing) {
+      const createdPage: CustomPage = {
+        id: `cp-${Date.now()}`,
+        slug: baseSlug,
+        title,
+        eyebrow: state.settings.brandName,
+        subtitle: '',
+        metaDescription: title,
+        bodyHtml: `<p><b>${title}</b> পেজের লেখা ও ছবি এখানে যোগ করুন।</p>`,
+        sections: [],
+        showInAutoFooter: false,
+        isPublished: true,
+        updatedAt: new Date().toISOString(),
+      };
+      saveCustomPage(createdPage);
+    }
+
+    const item: NavItem = {
+      id: `nav-${Date.now()}`,
+      location: locationFilter,
+      label: title,
+      href: route,
+      sortOrder: items.length + 1,
+      isVisible: true,
+    };
+    updateState((prev) => ({ ...prev, navigation: [...prev.navigation, item] }));
+    setNewLabel('');
+    setNewHref('/shop');
+    setAdminJumpTarget({ tab: 'content', builderNode: 'custom_pages', customPageSlug: baseSlug });
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-[#111111]">Navigation &amp; Menus</h1>
         <p className="text-xs sm:text-sm text-[#555B66] mt-0.5">
-          Rename, style (Bold/Italic/Color), change routes, reorder, hide, or add Header &amp; Footer menu links live.
+          Rename, style, select destination pages, create new custom pages in 1 click, or jump straight to editing any linked page&apos;s text &amp; images.
         </p>
       </div>
 
       {/* Menu Location Tabs */}
-      <div className="inline-flex bg-white p-1 rounded-xl border border-[#E5E7EB] gap-1">
+      <div className="inline-flex flex-wrap bg-white p-1 rounded-xl border border-[#E5E7EB] gap-1">
         {[
           { id: 'header', label: 'Header Navigation' },
           { id: 'footer_company', label: 'Footer: Company & Legal' },
@@ -457,10 +587,10 @@ export function AdminNavigationModule() {
         {items.map((item, idx) => (
           <div
             key={item.id}
-            className="bg-white border border-[#E5E7EB] rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center gap-3"
+            className="bg-white border border-[#E5E7EB] rounded-2xl p-4 space-y-3"
           >
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+              <div className="lg:col-span-3">
                 <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
                   Menu Label
                 </label>
@@ -471,135 +601,214 @@ export function AdminNavigationModule() {
                   className="w-full px-3 py-1.5 text-sm bg-[#F8F9FA]/70 border border-[#E5E7EB] rounded-lg"
                 />
               </div>
-              <div>
+
+              <div className="lg:col-span-4">
                 <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
-                  Destination Route / URL
+                  Choose Destination Page
                 </label>
-                <input
-                  type="text"
-                  value={item.href}
-                  onChange={(e) => updateItem(item.id, { href: e.target.value })}
-                  className="w-full px-3 py-1.5 text-sm bg-[#F8F9FA]/70 border border-[#E5E7EB] rounded-lg font-mono-tabular"
-                />
+                <select
+                  value={
+                    destinationPresets.some((d) => d.href === item.href) ? item.href : '__custom__'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== '__custom__') {
+                      updateItem(item.id, { href: e.target.value });
+                    }
+                  }}
+                  className="w-full px-3 py-1.5 text-xs bg-[#F8F9FA]/70 border border-[#E5E7EB] rounded-lg"
+                >
+                  {destinationPresets.map((d) => (
+                    <option key={d.href} value={d.href}>
+                      {d.label}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom URL / Route...</option>
+                </select>
+              </div>
+
+              <div className="lg:col-span-5">
+                <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                  Exact Route / URL
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={item.href}
+                    onChange={(e) => updateItem(item.id, { href: e.target.value })}
+                    className="flex-1 px-3 py-1.5 text-sm bg-[#F8F9FA]/70 border border-[#E5E7EB] rounded-lg font-mono-tabular"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToDestinationEditor(item.href, item.label)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                    title="Edit text, images, and sections of this destination page"
+                  >
+                    <FileEdit className="w-3.5 h-3.5" />
+                    <span>Edit Page</span>
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Styling & Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  updateItem(item.id, { style: { ...item.style, bold: !item.style?.bold } })
-                }
-                className={`px-2.5 py-1 text-xs rounded-lg border cursor-pointer ${
-                  item.style?.bold
-                    ? 'bg-[#111111] text-white border-[#111111] font-bold'
-                    : 'bg-white border-[#E5E7EB]'
-                }`}
-              >
-                B
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  updateItem(item.id, { style: { ...item.style, italic: !item.style?.italic } })
-                }
-                className={`px-2.5 py-1 text-xs rounded-lg border italic cursor-pointer ${
-                  item.style?.italic
-                    ? 'bg-[#111111] text-white border-[#111111]'
-                    : 'bg-white border-[#E5E7EB]'
-                }`}
-              >
-                I
-              </button>
-              <input
-                type="color"
-                aria-label={`Text color for ${item.label}`}
-                value={item.style?.color || '#111111'}
-                onChange={(e) =>
-                  updateItem(item.id, { style: { ...item.style, color: e.target.value } })
-                }
-                className="w-7 h-7 rounded cursor-pointer border border-[#E5E7EB]"
-              />
-              <button
-                type="button"
-                disabled={idx === 0}
-                onClick={() => moveItem(item.id, -1)}
-                aria-label="Move up"
-                className="p-1.5 border border-[#E5E7EB] rounded-lg disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={idx === items.length - 1}
-                onClick={() => moveItem(item.id, 1)}
-                aria-label="Move down"
-                className="p-1.5 border border-[#E5E7EB] rounded-lg disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => updateItem(item.id, { isVisible: !item.isVisible })}
-                aria-label={item.isVisible ? 'Hide item' : 'Show item'}
-                className="p-1.5 border border-[#E5E7EB] rounded-lg cursor-pointer"
-              >
-                {item.isVisible ? (
-                  <Eye className="w-3.5 h-3.5 text-emerald-700" />
-                ) : (
-                  <EyeOff className="w-3.5 h-3.5 text-[#555B66]" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  updateState((prev) => ({
-                    ...prev,
-                    navigation: prev.navigation.filter((n) => n.id !== item.id),
-                  }))
-                }
-                aria-label={`Delete ${item.label}`}
-                className="p-1.5 border border-[#E5E7EB] rounded-lg text-red-600 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB]/60">
+              <span className="text-[11px] text-[#555B66]">
+                Opens: <code className="font-mono-tabular text-[#111111]">{item.href}</code>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateItem(item.id, { style: { ...item.style, bold: !item.style?.bold } })
+                  }
+                  className={`px-2.5 py-1 text-xs rounded-lg border cursor-pointer ${
+                    item.style?.bold
+                      ? 'bg-[#111111] text-white border-[#111111] font-bold'
+                      : 'bg-white border-[#E5E7EB]'
+                  }`}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateItem(item.id, { style: { ...item.style, italic: !item.style?.italic } })
+                  }
+                  className={`px-2.5 py-1 text-xs rounded-lg border italic cursor-pointer ${
+                    item.style?.italic
+                      ? 'bg-[#111111] text-white border-[#111111]'
+                      : 'bg-white border-[#E5E7EB]'
+                  }`}
+                >
+                  I
+                </button>
+                <input
+                  type="color"
+                  aria-label={`Text color for ${item.label}`}
+                  value={item.style?.color || '#111111'}
+                  onChange={(e) =>
+                    updateItem(item.id, { style: { ...item.style, color: e.target.value } })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer border border-[#E5E7EB]"
+                />
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveItem(item.id, -1)}
+                  aria-label="Move up"
+                  className="p-1.5 border border-[#E5E7EB] rounded-lg disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === items.length - 1}
+                  onClick={() => moveItem(item.id, 1)}
+                  aria-label="Move down"
+                  className="p-1.5 border border-[#E5E7EB] rounded-lg disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateItem(item.id, { isVisible: !item.isVisible })}
+                  aria-label={item.isVisible ? 'Hide item' : 'Show item'}
+                  className="p-1.5 border border-[#E5E7EB] rounded-lg cursor-pointer"
+                >
+                  {item.isVisible ? (
+                    <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 text-[#555B66]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateState((prev) => ({
+                      ...prev,
+                      navigation: prev.navigation.filter((n) => n.id !== item.id),
+                    }))
+                  }
+                  aria-label={`Delete ${item.label}`}
+                  className="p-1.5 border border-[#E5E7EB] rounded-lg text-red-600 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Add New Menu Item */}
+      {/* Add New Menu Item + 1-Click Create New Destination Page */}
       <form
         onSubmit={handleAddMenuItem}
-        className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-wrap items-end gap-3"
+        className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-4"
       >
-        <div className="flex-1 min-w-[160px]">
-          <label className="block text-xs font-semibold mb-1">+ Add New Menu Label</label>
-          <input
-            type="text"
-            value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
-            placeholder="e.g. Corporate Orders"
-            className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
-          />
+        <div>
+          <h2 className="text-sm font-semibold text-[#111111]">+ Add New Menu Link or Custom Page</h2>
+          <p className="text-xs text-[#555B66] mt-0.5">
+            আগের কোনো পেজ সিলেক্ট করুন, অথবা <b>&quot;Create New Page &amp; Edit Content&quot;</b> বাটনে ক্লিক করে নতুন পেজ খুলে সাথে সাথে লেখা ও ছবি সাজান।
+          </p>
         </div>
-        <div className="flex-1 min-w-[160px]">
-          <label className="block text-xs font-semibold mb-1">Route / URL</label>
-          <input
-            type="text"
-            value={newHref}
-            onChange={(e) => setNewHref(e.target.value)}
-            placeholder="/p/corporate-office-orders"
-            className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg font-mono-tabular"
-          />
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Menu Label *</label>
+            <input
+              type="text"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              placeholder="e.g. Corporate Orders / Showroom"
+              className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Pick Existing Page</label>
+            <select
+              value={destinationPresets.some((d) => d.href === newHref) ? newHref : '__custom__'}
+              onChange={(e) => {
+                if (e.target.value !== '__custom__') setNewHref(e.target.value);
+              }}
+              className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
+            >
+              {destinationPresets.map((d) => (
+                <option key={d.href} value={d.href}>
+                  {d.label}
+                </option>
+              ))}
+              <option value="__custom__">Custom Route...</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Route / URL</label>
+            <input
+              type="text"
+              value={newHref}
+              onChange={(e) => setNewHref(e.target.value)}
+              placeholder="/p/corporate-orders"
+              className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg font-mono-tabular"
+            />
+          </div>
         </div>
-        <button
-          type="submit"
-          className="px-4 py-2 bg-[#111111] text-white text-xs font-semibold rounded-xl hover:bg-[#E05A2B] cursor-pointer"
-        >
-          Add Menu Item
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#111111] text-white text-xs font-semibold rounded-xl hover:bg-[#E05A2B] cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Link to Menu</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateDedicatedPageAndLink}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#E05A2B] hover:bg-[#C84B20] text-white text-xs font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Create New Page &amp; Edit Content Now</span>
+          </button>
+        </div>
       </form>
     </div>
   );

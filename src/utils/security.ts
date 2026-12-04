@@ -194,6 +194,34 @@ export function serializeJsonLd(data: unknown): string {
     .replace(/&/g, '\\u0026');
 }
 
+export function sanitizeSafeImageSrc(rawSrc: string | undefined): string {
+  const trimmed = (rawSrc || '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+
+  // Strictly block SVG & executable data/script schemes
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('data:text/') ||
+    lower.startsWith('data:image/svg') ||
+    lower.includes('.svg')
+  ) {
+    return '';
+  }
+
+  if (
+    /^data:image\/(webp|png|jpeg|jpg|avif);base64,[a-z0-9+/=\s]+$/i.test(trimmed) ||
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    trimmed.startsWith('/')
+  ) {
+    return trimmed;
+  }
+
+  return '';
+}
+
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/webp',
   'image/png',

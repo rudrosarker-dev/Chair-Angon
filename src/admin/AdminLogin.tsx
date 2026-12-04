@@ -34,11 +34,13 @@ export function saveLockoutState(next: LoginLockoutState) {
 }
 
 export function AdminLogin() {
-  const { setAdminSession, state, pushToast } = useCms();
+  const { setAdminSession, state, pushToast, backendStatus } = useCms();
   const supabaseReady = isSupabaseConfigured();
+  const nodeBackendReady = backendStatus.backendActive;
   const allowPreviewMode =
-    !supabaseReady && (!import.meta.env.PROD || import.meta.env.VITE_ENABLE_DEMO_ADMIN === 'true');
-  const isProdMissingSupabase = import.meta.env.PROD && !supabaseReady && !allowPreviewMode;
+    (!import.meta.env.PROD || __ENABLE_DEMO_MODE__) && !nodeBackendReady && !supabaseReady;
+  const isProdMissingBackend =
+    import.meta.env.PROD && !nodeBackendReady && !supabaseReady && !allowPreviewMode;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -67,6 +69,34 @@ export function AdminLogin() {
 
     setLoading(true);
     try {
+      if (nodeBackendReady) {
+        const resp = await fetch('/api/auth/admin/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const data = (await resp.json()) as { ok?: boolean; error?: string };
+        if (resp.ok && data.ok) {
+          const reset = resetLoginLockout();
+          saveLockoutState(reset);
+          setLockout(reset);
+          setAdminSession('cookie-session');
+          pushToast('Signed in to CHAIR ANGAN Admin', 'success');
+          return;
+        }
+        const nextLock = recordFailedLogin(lockout, Date.now());
+        saveLockoutState(nextLock);
+        setLockout(nextLock);
+        const st = getLockoutStatus(nextLock, Date.now());
+        setError(
+          st.isLocked
+            ? 'Account locked for 15 minutes after 5 failed attempts.'
+            : `${data.error || 'Invalid credentials'} (${st.attemptsLeft} attempts remaining)`
+        );
+        return;
+      }
+
       if (supabaseReady) {
         const res = await supabaseSignInWithPassword(email.trim(), password);
         if (res.ok && res.accessToken) {
@@ -89,8 +119,8 @@ export function AdminLogin() {
         return;
       }
 
-      // Preview / Demo mode when Supabase is not configured (dev or explicit VITE_ENABLE_DEMO_ADMIN=true).
-      if (allowPreviewMode) {
+      // Preview / Demo mode when backend is not configured (dev or explicit __ENABLE_DEMO_MODE__).
+      if ((!import.meta.env.PROD || __ENABLE_DEMO_MODE__) && allowPreviewMode) {
         const enteredHash = await sha256Hex(`chairangan:${password}`);
         const devFallbackHash = await sha256Hex('chairangan:ChairAngan2026!');
 
@@ -148,7 +178,7 @@ export function AdminLogin() {
           </p>
         </div>
 
-        {allowPreviewMode && (
+        {(!import.meta.env.PROD || __ENABLE_DEMO_MODE__) && allowPreviewMode && (
           <div
             role="status"
             className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs space-y-1"
@@ -160,16 +190,16 @@ export function AdminLogin() {
           </div>
         )}
 
-        {isProdMissingSupabase && (
+        {isProdMissingBackend && (
           <div
             role="alert"
             className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              Supabase Auth is not configured. Set{' '}
-              <code className="font-mono-tabular">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono-tabular">VITE_SUPABASE_ANON_KEY</code> in your hosting environment.
+              Backend Auth is not configured. Start the Node/Neon server or configure{' '}
+              <code className="font-mono-tabular">ADMIN_EMAIL</code> /{' '}
+              <code className="font-mono-tabular">ADMIN_PASSWORD</code>.
             </span>
           </div>
         )}
@@ -206,7 +236,7 @@ export function AdminLogin() {
               type="email"
               required
               autoComplete="email"
-              disabled={status.isLocked || isProdMissingSupabase}
+              disabled={status.isLocked || isProdMissingBackend}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@chairangan.com"
@@ -223,7 +253,7 @@ export function AdminLogin() {
               type="password"
               required
               autoComplete="current-password"
-              disabled={status.isLocked || isProdMissingSupabase}
+              disabled={status.isLocked || isProdMissingBackend}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter password"
@@ -233,7 +263,7 @@ export function AdminLogin() {
 
           <button
             type="submit"
-            disabled={loading || status.isLocked || isProdMissingSupabase}
+            disabled={loading || status.isLocked || isProdMissingBackend}
             className="w-full py-3 bg-[#111111] text-white text-sm font-semibold rounded-xl hover:bg-[#E05A2B] transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Lock className="w-4 h-4" />

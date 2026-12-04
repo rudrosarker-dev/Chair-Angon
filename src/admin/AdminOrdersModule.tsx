@@ -45,6 +45,7 @@ export function AdminOrdersModule() {
   const {
     state,
     adminToken,
+    backendStatus,
     updateOrderStatus,
     assignCourier,
     blockPhoneNumber,
@@ -59,7 +60,9 @@ export function AdminOrdersModule() {
     Record<string, { partner: CourierPartner; trackingId: string }>
   >({});
 
-  const hasEdgeProxy = isSupabaseConfigured() && Boolean(adminToken);
+  const hasEdgeProxy =
+    (backendStatus.backendActive && backendStatus.dbConfigured && Boolean(adminToken)) ||
+    (isSupabaseConfigured() && Boolean(adminToken));
 
   const filteredOrders = useMemo(() => {
     if (tab === 'All') return state.orders;
@@ -90,11 +93,26 @@ export function AdminOrdersModule() {
     }
     setBookingOrderId(order.id);
     try {
+      if (backendStatus.backendActive && backendStatus.dbConfigured) {
+        const resp = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/book-courier`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ partner }),
+        });
+        const data = (await resp.json()) as { ok?: boolean; trackingId?: string; error?: string };
+        if (resp.ok && data.ok && data.trackingId) {
+          assignCourier(order.id, partner, data.trackingId);
+        } else {
+          pushToast(data.error || 'Courier API booking failed.', 'error');
+        }
+        return;
+      }
       const res = await supabaseBookCourier(order.id, partner, adminToken);
       if (res.ok && res.trackingId) {
         assignCourier(order.id, partner, res.trackingId);
       } else {
-        pushToast(res.error || 'Edge Function courier booking failed.', 'error');
+        pushToast(res.error || 'Courier booking failed.', 'error');
       }
     } finally {
       setBookingOrderId(null);

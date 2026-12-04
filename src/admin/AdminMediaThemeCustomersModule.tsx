@@ -1,5 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Ban, Check, Copy, Mail, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import {
+  Ban,
+  Check,
+  Copy,
+  Mail,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { BrandLogo, BrandMark } from '../components/BrandLogo';
 import { SafeImage } from '../components/SafeImage';
 import { useCms } from '../store/cmsStore';
@@ -365,7 +378,8 @@ export function AdminThemeModule() {
 }
 
 export function AdminCustomersModule() {
-  const { state, blockPhoneNumber, unblockPhoneNumber, markMessageRead } = useCms();
+  const { state, blockPhoneNumber, unblockPhoneNumber, markMessageRead, deleteContactMessage } =
+    useCms();
   const [newBlockPhone, setNewBlockPhone] = useState('');
   const [newBlockReason, setNewBlockReason] = useState('');
 
@@ -374,6 +388,7 @@ export function AdminCustomersModule() {
       string,
       {
         name: string;
+        email?: string;
         phone: string;
         district: string;
         orderCount: number;
@@ -384,12 +399,14 @@ export function AdminCustomersModule() {
     for (const o of state.orders) {
       const existing = map.get(o.phone) || {
         name: o.customerName,
+        email: o.customerEmail,
         phone: o.phone,
         district: o.district,
         orderCount: 0,
         totalSpent: 0,
         badCount: 0,
       };
+      if (!existing.email && o.customerEmail) existing.email = o.customerEmail;
       existing.orderCount += 1;
       if (o.status !== 'Cancelled' && o.status !== 'Returned') {
         existing.totalSpent += o.totalBdt;
@@ -433,21 +450,68 @@ export function AdminCustomersModule() {
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-semibold text-[#111111]">{msg.name}</span>
                   <span className="font-mono-tabular text-[#555B66]">{msg.phone}</span>
                   {msg.email && <span className="text-[#555B66]">· {msg.email}</span>}
                 </div>
-                {!msg.isRead && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={`https://wa.me/88${msg.phone.replace(/\D/g, '').replace(/^88/, '')}?text=${encodeURIComponent(
+                      `আসসালামু আলাইকুম ${msg.name}, CHAIR ANGAN থেকে আপনার মেসেজের প্রেক্ষিতে যোগাযোগ করছি।`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold rounded-lg"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>WhatsApp</span>
+                  </a>
+                  <a
+                    href={`tel:${msg.phone.replace(/\s+/g, '')}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E5E7EB] text-[#111111] text-[11px] font-semibold rounded-lg hover:border-[#111111]"
+                  >
+                    <Phone className="w-3 h-3" />
+                    <span>Call</span>
+                  </a>
+                  {msg.email && (
+                    <a
+                      href={`mailto:${msg.email}?subject=${encodeURIComponent(
+                        `Re: Your inquiry at ${state.settings.brandName}`
+                      )}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E5E7EB] text-[#111111] text-[11px] font-semibold rounded-lg hover:border-[#111111]"
+                    >
+                      <Mail className="w-3 h-3" />
+                      <span>Email</span>
+                    </a>
+                  )}
                   <button
                     type="button"
-                    onClick={() => markMessageRead(msg.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#111111] text-white text-[11px] rounded-lg cursor-pointer"
+                    onClick={() => blockPhoneNumber(msg.phone, 'Blocked from Contact Inbox')}
+                    className="inline-flex items-center gap-1 px-2 py-1 border border-red-200 text-red-700 text-[11px] font-semibold rounded-lg hover:bg-red-50 cursor-pointer"
                   >
-                    <Check className="w-3 h-3" />
-                    <span>Mark Read</span>
+                    <Ban className="w-3 h-3" />
+                    <span>Block</span>
                   </button>
-                )}
+                  {!msg.isRead && (
+                    <button
+                      type="button"
+                      onClick={() => markMessageRead(msg.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#111111] text-white text-[11px] rounded-lg cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>Mark Read</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => deleteContactMessage(msg.id)}
+                    aria-label="Delete message"
+                    className="p-1 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <p className="text-xs sm:text-sm text-[#111111]/85">{msg.message}</p>
             </div>
@@ -474,6 +538,11 @@ export function AdminCustomersModule() {
                 <tr key={c.phone}>
                   <td className="py-2.5 font-medium text-[#111111]">
                     {c.name}
+                    {c.email && (
+                      <span className="block text-[11px] text-emerald-700 font-normal">
+                        {c.email}
+                      </span>
+                    )}
                     <span className="block text-[11px] text-[#555B66]">{c.district}</span>
                   </td>
                   <td className="py-2.5 font-mono-tabular">{c.phone}</td>

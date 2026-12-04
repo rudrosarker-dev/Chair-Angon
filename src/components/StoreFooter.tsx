@@ -16,7 +16,12 @@ export function StoreFooter() {
     .filter((n) => n.location === 'footer_support' && n.isVisible)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const publishedCustomPages = state.customPages.filter((p) => p.isPublished);
+  const linkedPaths = new Set(
+    state.navigation.filter((n) => n.isVisible).map((n) => n.href.trim())
+  );
+  const publishedCustomPages = state.customPages.filter(
+    (p) => p.isPublished && p.showInAutoFooter !== false && !linkedPaths.has(`/p/${p.slug}`)
+  );
 
   const socialLinks = [
     { label: 'Facebook', href: settings.facebookUrl },

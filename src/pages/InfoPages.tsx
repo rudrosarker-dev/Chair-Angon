@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Clock, Mail, MapPin, Phone, Send } from 'lucide-react';
+import { ArrowRight, Clock, Mail, MapPin, Phone, Send } from 'lucide-react';
 import { RichTextView } from '../components/RichTextView';
+import { SafeImage } from '../components/SafeImage';
 import { SeoHead } from '../components/SeoHead';
 import { Link } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
+import { sanitizeUrl } from '../utils/security';
 
 export function BuiltInPolicyPage({
   pageKey,
@@ -16,21 +18,25 @@ export function BuiltInPolicyPage({
   const map = {
     about: {
       title: builtInPages.aboutTitle,
+      bannerUrl: builtInPages.aboutBannerUrl,
       body: builtInPages.aboutBodyHtml,
       path: '/about',
     },
     privacy: {
       title: builtInPages.privacyTitle,
+      bannerUrl: builtInPages.privacyBannerUrl,
       body: builtInPages.privacyBodyHtml,
       path: '/privacy-policy',
     },
     terms: {
       title: builtInPages.termsTitle,
+      bannerUrl: builtInPages.termsBannerUrl,
       body: builtInPages.termsBodyHtml,
       path: '/terms',
     },
     deliveryReturn: {
       title: builtInPages.deliveryReturnTitle,
+      bannerUrl: builtInPages.deliveryReturnBannerUrl,
       body: builtInPages.deliveryReturnBodyHtml,
       path: '/delivery-return-policy',
     },
@@ -43,18 +49,25 @@ export function BuiltInPolicyPage({
         description={`${map.title} — ${settings.brandName}, ${settings.address}.`}
         canonicalPath={map.path}
       />
-      <article className="max-w-3xl mx-auto px-4 sm:px-6">
-        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-10 space-y-6">
-          <div className="pb-4 border-b border-[#E5E7EB]">
-            <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-[#E05A2B] mb-1.5">
-              {settings.brandName}
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111]">{map.title}</h1>
-          </div>
-          <RichTextView html={map.body} className="text-sm sm:text-base text-[#555B66] leading-relaxed" />
-          <div className="pt-4 border-t border-[#E5E7EB] text-xs text-[#555B66]">
-            Showroom Address: <b className="text-[#111111]">{settings.address}</b> · Hotline:{' '}
-            <b className="text-[#111111]">{settings.phone}</b>
+      <article className="max-w-4xl mx-auto px-4 sm:px-6">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden">
+          {map.bannerUrl && (
+            <div className="aspect-[21/8] bg-[#F8F9FA] border-b border-[#E5E7EB]">
+              <SafeImage src={map.bannerUrl} alt={map.title} className="w-full h-full object-cover" />
+            </div>
+          )}
+          <div className="p-6 sm:p-10 space-y-6">
+            <div className="pb-4 border-b border-[#E5E7EB]">
+              <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-[#E05A2B] mb-1.5">
+                {settings.brandName}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111]">{map.title}</h1>
+            </div>
+            <RichTextView html={map.body} className="text-sm sm:text-base text-[#555B66] leading-relaxed" />
+            <div className="pt-4 border-t border-[#E5E7EB] text-xs text-[#555B66]">
+              Showroom Address: <b className="text-[#111111]">{settings.address}</b> · Hotline:{' '}
+              <b className="text-[#111111]">{settings.phone}</b>
+            </div>
           </div>
         </div>
       </article>
@@ -92,6 +105,16 @@ export function ContactPage() {
       />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
+        {builtInPages.contactBannerUrl && (
+          <div className="aspect-[21/7] rounded-2xl overflow-hidden border border-[#E5E7EB] bg-[#F8F9FA]">
+            <SafeImage
+              src={builtInPages.contactBannerUrl}
+              alt={builtInPages.contactTitle}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
+
         <div className="max-w-2xl">
           <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-[#E05A2B] mb-1.5">
             SHOWROOM &amp; SUPPORT
@@ -121,7 +144,10 @@ export function ContactPage() {
                 <Phone className="w-4 h-4 text-[#E05A2B] shrink-0 mt-1" />
                 <div>
                   <p className="font-semibold text-[#111111]">Phone &amp; WhatsApp</p>
-                  <a href={`tel:${settings.phone.replace(/\s+/g, '')}`} className="font-mono-tabular hover:text-[#111111]">
+                  <a
+                    href={`tel:${settings.phone.replace(/\s+/g, '')}`}
+                    className="font-mono-tabular hover:text-[#111111]"
+                  >
                     {settings.phone}
                   </a>
                 </div>
@@ -139,7 +165,7 @@ export function ContactPage() {
                 <Clock className="w-4 h-4 text-[#E05A2B] shrink-0 mt-1" />
                 <div>
                   <p className="font-semibold text-[#111111]">Hours</p>
-                  <p>Saturday – Thursday: 10:00 AM – 8:30 PM</p>
+                  <p>{builtInPages.contactHours || 'Saturday – Thursday: 10:00 AM – 8:30 PM'}</p>
                 </div>
               </li>
             </ul>
@@ -243,20 +269,166 @@ export function CustomCmsPage({ slug }: { slug: string }) {
     );
   }
 
+  const sections = page.sections || [];
+
   return (
     <main className="pt-20 lg:pt-24 pb-16">
       <SeoHead
         title={`${page.title} | ${state.settings.brandName}`}
-        description={page.metaDescription || page.title}
+        description={page.metaDescription || page.subtitle || page.title}
         canonicalPath={`/p/${page.slug}`}
       />
-      <article className="max-w-3xl mx-auto px-4 sm:px-6">
-        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-10 space-y-6">
-          <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111] pb-4 border-b border-[#E5E7EB]">
-            {page.title}
-          </h1>
-          <RichTextView html={page.bodyHtml} className="text-sm sm:text-base text-[#555B66] leading-relaxed" />
+      <article className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden">
+          {page.heroImageUrl && (
+            <div className="aspect-[21/8] bg-[#F8F9FA] border-b border-[#E5E7EB]">
+              <SafeImage
+                src={page.heroImageUrl}
+                alt={page.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="p-6 sm:p-10 space-y-6">
+            <div className="pb-4 border-b border-[#E5E7EB] space-y-1.5">
+              {page.eyebrow && (
+                <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-[#E05A2B]">
+                  {page.eyebrow}
+                </p>
+              )}
+              <h1 className="text-2xl sm:text-3xl font-semibold text-[#111111]">{page.title}</h1>
+              {page.subtitle && (
+                <p className="text-sm sm:text-base text-[#555B66]">{page.subtitle}</p>
+              )}
+            </div>
+
+            {page.bodyHtml && (
+              <RichTextView
+                html={page.bodyHtml}
+                className="text-sm sm:text-base text-[#555B66] leading-relaxed"
+              />
+            )}
+          </div>
         </div>
+
+        {/* Dynamic Image + Text / CTA Sections */}
+        {sections.map((sec) => {
+          const pos = sec.imagePosition || (sec.imageUrl ? 'right' : 'none');
+          const hasImage = Boolean(sec.imageUrl) && pos !== 'none';
+
+          if (hasImage && pos === 'top') {
+            return (
+              <section
+                key={sec.id}
+                className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden"
+              >
+                <div className="aspect-[21/9] bg-[#F8F9FA]">
+                  <SafeImage
+                    src={sec.imageUrl!}
+                    alt={sec.heading || page.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-6 sm:p-8 space-y-3">
+                  {sec.heading && (
+                    <h2 className="text-xl sm:text-2xl font-semibold text-[#111111]">
+                      {sec.heading}
+                    </h2>
+                  )}
+                  <RichTextView
+                    html={sec.bodyHtml}
+                    className="text-sm sm:text-base text-[#555B66] leading-relaxed"
+                  />
+                  {sec.ctaLabel && sec.ctaHref && (
+                    <div className="pt-2">
+                      <Link
+                        to={sanitizeUrl(sec.ctaHref)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors"
+                      >
+                        <span>{sec.ctaLabel}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          }
+
+          if (hasImage && (pos === 'left' || pos === 'right')) {
+            return (
+              <section
+                key={sec.id}
+                className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 items-center"
+              >
+                <div
+                  className={`md:col-span-5 aspect-[4/3] md:aspect-auto md:h-full bg-[#F8F9FA] ${
+                    pos === 'right' ? 'md:order-2' : ''
+                  }`}
+                >
+                  <SafeImage
+                    src={sec.imageUrl!}
+                    alt={sec.heading || page.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div
+                  className={`md:col-span-7 p-6 sm:p-9 space-y-3.5 ${
+                    pos === 'right' ? 'md:order-1' : ''
+                  }`}
+                >
+                  {sec.heading && (
+                    <h2 className="text-xl sm:text-2xl font-semibold text-[#111111]">
+                      {sec.heading}
+                    </h2>
+                  )}
+                  <RichTextView
+                    html={sec.bodyHtml}
+                    className="text-sm sm:text-base text-[#555B66] leading-relaxed"
+                  />
+                  {sec.ctaLabel && sec.ctaHref && (
+                    <div className="pt-2">
+                      <Link
+                        to={sanitizeUrl(sec.ctaHref)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors"
+                      >
+                        <span>{sec.ctaLabel}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          }
+
+          return (
+            <section
+              key={sec.id}
+              className="bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-9 space-y-3"
+            >
+              {sec.heading && (
+                <h2 className="text-xl sm:text-2xl font-semibold text-[#111111]">{sec.heading}</h2>
+              )}
+              <RichTextView
+                html={sec.bodyHtml}
+                className="text-sm sm:text-base text-[#555B66] leading-relaxed"
+              />
+              {sec.ctaLabel && sec.ctaHref && (
+                <div className="pt-2">
+                  <Link
+                    to={sanitizeUrl(sec.ctaHref)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors"
+                  >
+                    <span>{sec.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
+            </section>
+          );
+        })}
       </article>
     </main>
   );

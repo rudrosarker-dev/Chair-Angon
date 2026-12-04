@@ -1,9 +1,19 @@
-import React, { useState } from 'react';
-import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
+import { Link } from '../context/RouterContext';
 import { IMG } from '../data/seedData';
 import { useCms } from '../store/cmsStore';
-import type { CustomPage } from '../types/cms';
+import type { CustomPage, CustomPageSection } from '../types/cms';
+import { ImagePickerField } from './ImagePickerField';
 import { RichTextEditor } from './RichTextEditor';
 
 type BuilderNode =
@@ -19,10 +29,32 @@ type BuilderNode =
   | 'custom_pages';
 
 export function AdminContentBuilderModule() {
-  const { state, updateState, saveCustomPage, deleteCustomPage, pushToast } = useCms();
+  const {
+    state,
+    updateState,
+    saveCustomPage,
+    deleteCustomPage,
+    adminJumpTarget,
+    setAdminJumpTarget,
+    pushToast,
+  } = useCms();
+
   const [activeNode, setActiveNode] = useState<BuilderNode>('hero');
+  const [focusedSlug, setFocusedSlug] = useState<string | null>(null);
   const [newPageTitle, setNewPageTitle] = useState('');
   const [newPageSlug, setNewPageSlug] = useState('');
+
+  useEffect(() => {
+    if (adminJumpTarget?.tab === 'content') {
+      if (adminJumpTarget.builderNode) {
+        setActiveNode(adminJumpTarget.builderNode as BuilderNode);
+      }
+      if (adminJumpTarget.customPageSlug) {
+        setFocusedSlug(adminJumpTarget.customPageSlug);
+      }
+      setAdminJumpTarget(null);
+    }
+  }, [adminJumpTarget, setAdminJumpTarget]);
 
   const treeItems: { id: BuilderNode; label: string; group: string }[] = [
     { id: 'hero', label: 'Hero Slides & Speed', group: 'Homepage' },
@@ -58,6 +90,47 @@ export function AdminContentBuilderModule() {
     pushToast('Added new Hero Slide', 'success');
   };
 
+  const handleAddSplitBanner = () => {
+    updateState((prev) => ({
+      ...prev,
+      splitBanners: [
+        ...prev.splitBanners,
+        {
+          id: `sb-${Date.now()}`,
+          eyebrow: 'EDITORIAL FEATURE',
+          titleHtml: 'আপনার অফিস ও বাসার জন্য আধুনিক চেয়ার',
+          bodyHtml: '<p>সারা দেশে ফ্রি হোম ডেলিভারি এবং পণ্য হাতে পেয়ে পেমেন্ট সুবিধা।</p>',
+          ctaLabel: 'Explore Collection',
+          ctaHref: '/shop',
+          imageUrl: IMG.heroLiving,
+          imageSide: prev.splitBanners.length % 2 === 0 ? 'left' : 'right',
+          isVisible: true,
+        },
+      ],
+    }));
+    pushToast('Added Split Banner', 'success');
+  };
+
+  const handleAddVideoItem = () => {
+    updateState((prev) => ({
+      ...prev,
+      videoShowcase: [
+        ...prev.videoShowcase,
+        {
+          id: `vid-${Date.now()}`,
+          title: 'Customer Delivery Highlight',
+          customerLocation: 'Dhaka',
+          productSlug: prev.products[0]?.slug || '',
+          thumbnailUrl: IMG.heroLiving,
+          duration: '0:45',
+          captionHtml: 'রিয়েল কাস্টমার ডেলিভারি রিভিউ',
+          isVisible: true,
+        },
+      ],
+    }));
+    pushToast('Added Delivery Video item', 'success');
+  };
+
   const handleAddFaq = () => {
     updateState((prev) => ({
       ...prev,
@@ -78,22 +151,75 @@ export function AdminContentBuilderModule() {
   const handleCreateCustomPage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPageTitle.trim()) return;
-    const slug = (newPageSlug.trim() || newPageTitle)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+    const slug =
+      (newPageSlug.trim() || newPageTitle)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `page-${Date.now().toString().slice(-4)}`;
     const page: CustomPage = {
       id: `cp-${Date.now()}`,
       slug,
       title: newPageTitle.trim(),
+      eyebrow: state.settings.brandName,
+      subtitle: '',
       metaDescription: newPageTitle.trim(),
-      bodyHtml: '<p>Write your custom page content here.</p>',
+      bodyHtml: '<p>এখানে পেজের মূল লেখা লিখুন এবং নিচে চাইলে ছবি ও নতুন সেকশন যোগ করুন।</p>',
+      sections: [],
+      showInAutoFooter: false,
       isPublished: true,
       updatedAt: new Date().toISOString(),
     };
     saveCustomPage(page);
+    setFocusedSlug(slug);
     setNewPageTitle('');
     setNewPageSlug('');
+  };
+
+  const addSectionToPage = (pg: CustomPage) => {
+    const nextSec: CustomPageSection = {
+      id: `sec-${Date.now()}`,
+      heading: 'নতুন সেকশন শিরোনাম',
+      bodyHtml: '<p>এই সেকশনের বিস্তারিত বর্ণনা এখানে লিখুন।</p>',
+      imageUrl: '',
+      imagePosition: 'right',
+      ctaLabel: '',
+      ctaHref: '',
+    };
+    saveCustomPage({
+      ...pg,
+      sections: [...(pg.sections || []), nextSec],
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const updatePageSection = (
+    pg: CustomPage,
+    secId: string,
+    patch: Partial<CustomPageSection>
+  ) => {
+    saveCustomPage({
+      ...pg,
+      sections: (pg.sections || []).map((s) => (s.id === secId ? { ...s, ...patch } : s)),
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const movePageSection = (pg: CustomPage, idx: number, dir: -1 | 1) => {
+    const list = [...(pg.sections || [])];
+    const target = idx + dir;
+    if (target < 0 || target >= list.length) return;
+    const temp = list[idx];
+    list[idx] = list[target];
+    list[target] = temp;
+    saveCustomPage({ ...pg, sections: list, updatedAt: new Date().toISOString() });
+  };
+
+  const deletePageSection = (pg: CustomPage, secId: string) => {
+    saveCustomPage({
+      ...pg,
+      sections: (pg.sections || []).filter((s) => s.id !== secId),
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   return (
@@ -101,7 +227,7 @@ export function AdminContentBuilderModule() {
       <div>
         <h1 className="text-2xl font-semibold text-[#111111]">Site Content &amp; Page Builder</h1>
         <p className="text-xs sm:text-sm text-[#555B66] mt-0.5">
-          Edit every single headline, section visibility, image, FAQ, and policy page live with XSS-safe formatting.
+          ওয়েবসাইটের হোমপেজ, অ্যাবাউট, কন্টাক্ট, লিগ্যাল এবং নতুন যেকোনো কাস্টম পেজের লেখা, ব্যানার ছবি ও সেকশন এখান থেকে সম্পূর্ণভাবে এডিট করুন।
         </p>
       </div>
 
@@ -137,23 +263,38 @@ export function AdminContentBuilderModule() {
           {activeNode === 'hero' && (
             <div className="space-y-4">
               <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <label className="text-xs font-semibold text-[#111111]">Auto-Slide Speed:</label>
-                  <select
-                    value={state.settings.heroAutoSlideMs}
-                    onChange={(e) =>
-                      updateState((prev) => ({
-                        ...prev,
-                        settings: { ...prev.settings, heroAutoSlideMs: Number(e.target.value) },
-                      }))
-                    }
-                    className="px-3 py-1.5 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
-                  >
-                    <option value={3500}>3.5 Seconds</option>
-                    <option value={5000}>5 Seconds (Default)</option>
-                    <option value={7000}>7 Seconds</option>
-                    <option value={10000}>10 Seconds</option>
-                  </select>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.homeSections.showHero}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          homeSections: { ...prev.homeSections, showHero: e.target.checked },
+                        }))
+                      }
+                    />
+                    <span>Show Hero Slider</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-semibold text-[#111111]">Auto-Slide Speed:</label>
+                    <select
+                      value={state.settings.heroAutoSlideMs}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, heroAutoSlideMs: Number(e.target.value) },
+                        }))
+                      }
+                      className="px-3 py-1.5 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
+                    >
+                      <option value={3500}>3.5 Seconds</option>
+                      <option value={5000}>5 Seconds (Default)</option>
+                      <option value={7000}>7 Seconds</option>
+                      <option value={10000}>10 Seconds</option>
+                    </select>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -208,10 +349,26 @@ export function AdminContentBuilderModule() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
                     <div className="sm:col-span-4 aspect-[16/10] rounded-xl overflow-hidden bg-[#F8F9FA]">
-                      <SafeImage src={slide.imageUrl} alt={slide.eyebrow} className="w-full h-full object-cover" />
+                      <SafeImage
+                        src={slide.imageUrl}
+                        alt={slide.eyebrow}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className="sm:col-span-8 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <ImagePickerField
+                        label="Slide Background Image"
+                        value={slide.imageUrl}
+                        onChange={(url) =>
+                          updateState((prev) => ({
+                            ...prev,
+                            heroSlides: prev.heroSlides.map((s) =>
+                              s.id === slide.id ? { ...s, imageUrl: url } : s
+                            ),
+                          }))
+                        }
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
                             Eyebrow Label
@@ -232,26 +389,6 @@ export function AdminContentBuilderModule() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
-                            Image URL
-                          </label>
-                          <input
-                            type="url"
-                            value={slide.imageUrl}
-                            onChange={(e) =>
-                              updateState((prev) => ({
-                                ...prev,
-                                heroSlides: prev.heroSlides.map((s) =>
-                                  s.id === slide.id ? { ...s, imageUrl: e.target.value } : s
-                                ),
-                              }))
-                            }
-                            className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
                             CTA Button Text
                           </label>
                           <input
@@ -270,7 +407,7 @@ export function AdminContentBuilderModule() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
-                            CTA Route
+                            CTA Destination Route
                           </label>
                           <input
                             type="text"
@@ -338,6 +475,66 @@ export function AdminContentBuilderModule() {
                 />
                 <span>Show Category Showcase on Homepage</span>
               </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                    Eyebrow Label
+                  </label>
+                  <input
+                    type="text"
+                    value={state.homeSections.categorySectionEyebrow}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        homeSections: {
+                          ...prev.homeSections,
+                          categorySectionEyebrow: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                    CTA Button Label
+                  </label>
+                  <input
+                    type="text"
+                    value={state.homeSections.categorySectionCtaLabel}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        homeSections: {
+                          ...prev.homeSections,
+                          categorySectionCtaLabel: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                    CTA Route
+                  </label>
+                  <input
+                    type="text"
+                    value={state.homeSections.categorySectionCtaHref}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        homeSections: {
+                          ...prev.homeSections,
+                          categorySectionCtaHref: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg font-mono-tabular"
+                  />
+                </div>
+              </div>
 
               <RichTextEditor
                 label="Section Heading"
@@ -409,56 +606,160 @@ export function AdminContentBuilderModule() {
           {/* 4. SPLIT BANNERS */}
           {activeNode === 'split_banners' && (
             <div className="space-y-4">
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 flex items-center justify-between">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.homeSections.showSplitBanners}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        homeSections: { ...prev.homeSections, showSplitBanners: e.target.checked },
+                      }))
+                    }
+                  />
+                  <span>Show Split Banners on Homepage</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAddSplitBanner}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111111] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Banner</span>
+                </button>
+              </div>
+
               {state.splitBanners.map((b, i) => (
-                <div key={b.id} className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+                <div
+                  key={b.id}
+                  className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3.5"
+                >
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold">Split Banner #{i + 1}</h3>
-                    <label className="inline-flex items-center gap-1.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={b.isVisible}
+                          onChange={(e) =>
+                            updateState((prev) => ({
+                              ...prev,
+                              splitBanners: prev.splitBanners.map((item) =>
+                                item.id === b.id ? { ...item, isVisible: e.target.checked } : item
+                              ),
+                            }))
+                          }
+                        />
+                        <span>Visible</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateState((prev) => ({
+                            ...prev,
+                            splitBanners: prev.splitBanners.filter((item) => item.id !== b.id),
+                          }))
+                        }
+                        className="p-1.5 border border-[#E5E7EB] rounded-lg text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <ImagePickerField
+                    label="Banner Image"
+                    value={b.imageUrl}
+                    onChange={(url) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        splitBanners: prev.splitBanners.map((item) =>
+                          item.id === b.id ? { ...item, imageUrl: url } : item
+                        ),
+                      }))
+                    }
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                        Eyebrow
+                      </label>
                       <input
-                        type="checkbox"
-                        checked={b.isVisible}
+                        type="text"
+                        value={b.eyebrow}
                         onChange={(e) =>
                           updateState((prev) => ({
                             ...prev,
                             splitBanners: prev.splitBanners.map((item) =>
-                              item.id === b.id ? { ...item, isVisible: e.target.checked } : item
+                              item.id === b.id ? { ...item, eyebrow: e.target.value } : item
                             ),
                           }))
                         }
+                        className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
                       />
-                      <span>Visible</span>
-                    </label>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                        Image Position
+                      </label>
+                      <select
+                        value={b.imageSide}
+                        onChange={(e) =>
+                          updateState((prev) => ({
+                            ...prev,
+                            splitBanners: prev.splitBanners.map((item) =>
+                              item.id === b.id
+                                ? { ...item, imageSide: e.target.value as 'left' | 'right' }
+                                : item
+                            ),
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                      >
+                        <option value="left">Image Left</option>
+                        <option value="right">Image Right</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                        CTA Text
+                      </label>
+                      <input
+                        type="text"
+                        value={b.ctaLabel}
+                        onChange={(e) =>
+                          updateState((prev) => ({
+                            ...prev,
+                            splitBanners: prev.splitBanners.map((item) =>
+                              item.id === b.id ? { ...item, ctaLabel: e.target.value } : item
+                            ),
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                        CTA Route
+                      </label>
+                      <input
+                        type="text"
+                        value={b.ctaHref}
+                        onChange={(e) =>
+                          updateState((prev) => ({
+                            ...prev,
+                            splitBanners: prev.splitBanners.map((item) =>
+                              item.id === b.id ? { ...item, ctaHref: e.target.value } : item
+                            ),
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg font-mono-tabular"
+                      />
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={b.eyebrow}
-                      onChange={(e) =>
-                        updateState((prev) => ({
-                          ...prev,
-                          splitBanners: prev.splitBanners.map((item) =>
-                            item.id === b.id ? { ...item, eyebrow: e.target.value } : item
-                          ),
-                        }))
-                      }
-                      className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
-                      placeholder="Eyebrow"
-                    />
-                    <input
-                      type="url"
-                      value={b.imageUrl}
-                      onChange={(e) =>
-                        updateState((prev) => ({
-                          ...prev,
-                          splitBanners: prev.splitBanners.map((item) =>
-                            item.id === b.id ? { ...item, imageUrl: e.target.value } : item
-                          ),
-                        }))
-                      }
-                      className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
-                      placeholder="Image URL"
-                    />
-                  </div>
+
                   <RichTextEditor
                     label="Banner Title"
                     value={b.titleHtml}
@@ -524,19 +825,32 @@ export function AdminContentBuilderModule() {
           {activeNode === 'video_sec' && (
             <div className="space-y-4">
               <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={state.homeSections.showVideoShowcase}
-                    onChange={(e) =>
-                      updateState((prev) => ({
-                        ...prev,
-                        homeSections: { ...prev.homeSections, showVideoShowcase: e.target.checked },
-                      }))
-                    }
-                  />
-                  <span>Show Real Delivery Showcase on Homepage</span>
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.homeSections.showVideoShowcase}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          homeSections: {
+                            ...prev.homeSections,
+                            showVideoShowcase: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span>Show Real Delivery Showcase on Homepage</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAddVideoItem}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111111] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Video Card</span>
+                  </button>
+                </div>
                 <RichTextEditor
                   label="Section Heading"
                   value={state.homeSections.videoSectionTitleHtml}
@@ -548,47 +862,93 @@ export function AdminContentBuilderModule() {
                   }
                   rows={2}
                 />
+                <RichTextEditor
+                  label="Section Subtitle"
+                  value={state.homeSections.videoSectionSubtitleHtml}
+                  onChange={(html) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      homeSections: { ...prev.homeSections, videoSectionSubtitleHtml: html },
+                    }))
+                  }
+                  rows={2}
+                />
               </div>
               {state.videoShowcase.map((vid) => (
-                <div key={vid.id} className="bg-white border border-[#E5E7EB] rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="text"
-                    value={vid.title}
-                    onChange={(e) =>
-                      updateState((prev) => ({
-                        ...prev,
-                        videoShowcase: prev.videoShowcase.map((v) =>
-                          v.id === vid.id ? { ...v, title: e.target.value } : v
-                        ),
-                      }))
-                    }
-                    className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
-                  />
-                  <input
-                    type="text"
-                    value={vid.customerLocation}
-                    onChange={(e) =>
-                      updateState((prev) => ({
-                        ...prev,
-                        videoShowcase: prev.videoShowcase.map((v) =>
-                          v.id === vid.id ? { ...v, customerLocation: e.target.value } : v
-                        ),
-                      }))
-                    }
-                    className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
-                  />
-                  <input
-                    type="url"
+                <div
+                  key={vid.id}
+                  className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">{vid.title}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateState((prev) => ({
+                          ...prev,
+                          videoShowcase: prev.videoShowcase.filter((v) => v.id !== vid.id),
+                        }))
+                      }
+                      className="p-1.5 border border-[#E5E7EB] rounded-lg text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input
+                      type="text"
+                      value={vid.title}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          videoShowcase: prev.videoShowcase.map((v) =>
+                            v.id === vid.id ? { ...v, title: e.target.value } : v
+                          ),
+                        }))
+                      }
+                      placeholder="Title"
+                      className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                    />
+                    <input
+                      type="text"
+                      value={vid.customerLocation}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          videoShowcase: prev.videoShowcase.map((v) =>
+                            v.id === vid.id ? { ...v, customerLocation: e.target.value } : v
+                          ),
+                        }))
+                      }
+                      placeholder="Location (e.g. Uttara, Dhaka)"
+                      className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                    />
+                    <input
+                      type="text"
+                      value={vid.duration}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          videoShowcase: prev.videoShowcase.map((v) =>
+                            v.id === vid.id ? { ...v, duration: e.target.value } : v
+                          ),
+                        }))
+                      }
+                      placeholder="Duration (0:45)"
+                      className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                    />
+                  </div>
+                  <ImagePickerField
+                    label="Thumbnail Image"
                     value={vid.thumbnailUrl}
-                    onChange={(e) =>
+                    onChange={(url) =>
                       updateState((prev) => ({
                         ...prev,
                         videoShowcase: prev.videoShowcase.map((v) =>
-                          v.id === vid.id ? { ...v, thumbnailUrl: e.target.value } : v
+                          v.id === vid.id ? { ...v, thumbnailUrl: url } : v
                         ),
                       }))
                     }
-                    className="px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
                   />
                 </div>
               ))}
@@ -598,21 +958,58 @@ export function AdminContentBuilderModule() {
           {/* 7. FAQ SECTION */}
           {activeNode === 'faq_sec' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center bg-white border border-[#E5E7EB] rounded-2xl p-4">
-                <span className="text-xs font-semibold">
-                  Answer-First GEO FAQs (auto-synced with FAQPage JSON-LD)
-                </span>
-                <button
-                  type="button"
-                  onClick={handleAddFaq}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111111] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add FAQ</span>
-                </button>
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+                <div className="flex justify-between items-center">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.homeSections.showFaq}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          homeSections: { ...prev.homeSections, showFaq: e.target.checked },
+                        }))
+                      }
+                    />
+                    <span>Show FAQ Accordion on Homepage</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAddFaq}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111111] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add FAQ</span>
+                  </button>
+                </div>
+                <RichTextEditor
+                  label="FAQ Section Heading"
+                  value={state.homeSections.faqSectionTitleHtml}
+                  onChange={(html) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      homeSections: { ...prev.homeSections, faqSectionTitleHtml: html },
+                    }))
+                  }
+                  rows={2}
+                />
+                <RichTextEditor
+                  label="FAQ Section Subtitle"
+                  value={state.homeSections.faqSectionSubtitleHtml}
+                  onChange={(html) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      homeSections: { ...prev.homeSections, faqSectionSubtitleHtml: html },
+                    }))
+                  }
+                  rows={2}
+                />
               </div>
               {state.faqs.map((faq) => (
-                <div key={faq.id} className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+                <div
+                  key={faq.id}
+                  className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3"
+                >
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -660,7 +1057,9 @@ export function AdminContentBuilderModule() {
           {/* 8. FLOATING CONTACT LAUNCHER LINKS */}
           {activeNode === 'floating_links' && (
             <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold">Single Floating Contact Launcher Destinations</h3>
+              <h3 className="text-sm font-semibold">
+                Single Floating Contact Launcher Destinations
+              </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Messenger URL</label>
@@ -708,12 +1107,50 @@ export function AdminContentBuilderModule() {
             </div>
           )}
 
-          {/* 9. BUILT-IN PAGES */}
+          {/* 9. BUILT-IN PAGES (Full Title + Banner Image + Body Control) */}
           {activeNode === 'builtin_pages' && (
-            <div className="space-y-4">
-              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
-                <h3 className="text-sm font-semibold">About Us Page</h3>
+            <div className="space-y-5">
+              {/* About Us */}
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">About Us Page (/about)</h3>
+                  <Link
+                    to="/about"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#E05A2B]"
+                  >
+                    <span>View Page</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                    Page Title
+                  </label>
+                  <input
+                    type="text"
+                    value={state.builtInPages.aboutTitle}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        builtInPages: { ...prev.builtInPages, aboutTitle: e.target.value },
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
+                  />
+                </div>
+                <ImagePickerField
+                  label="Optional Top Banner Image"
+                  value={state.builtInPages.aboutBannerUrl}
+                  allowEmpty
+                  onChange={(url) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, aboutBannerUrl: url },
+                    }))
+                  }
+                />
                 <RichTextEditor
+                  label="About Us Content"
                   value={state.builtInPages.aboutBodyHtml}
                   onChange={(html) =>
                     updateState((prev) => ({
@@ -721,11 +1158,119 @@ export function AdminContentBuilderModule() {
                       builtInPages: { ...prev.builtInPages, aboutBodyHtml: html },
                     }))
                   }
-                  rows={4}
+                  rows={5}
                 />
               </div>
-              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
-                <h3 className="text-sm font-semibold">Delivery &amp; Return Policy</h3>
+
+              {/* Contact Us */}
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">Contact Us Page (/contact)</h3>
+                  <Link
+                    to="/contact"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#E05A2B]"
+                  >
+                    <span>View Page</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                      Contact Page Heading
+                    </label>
+                    <input
+                      type="text"
+                      value={state.builtInPages.contactTitle}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          builtInPages: { ...prev.builtInPages, contactTitle: e.target.value },
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                      Showroom Opening Hours
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        state.builtInPages.contactHours ||
+                        'Saturday – Thursday: 10:00 AM – 8:30 PM'
+                      }
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          builtInPages: { ...prev.builtInPages, contactHours: e.target.value },
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
+                    />
+                  </div>
+                </div>
+                <ImagePickerField
+                  label="Optional Top Banner Image"
+                  value={state.builtInPages.contactBannerUrl}
+                  allowEmpty
+                  onChange={(url) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, contactBannerUrl: url },
+                    }))
+                  }
+                />
+                <RichTextEditor
+                  label="Contact Intro Description"
+                  value={state.builtInPages.contactIntroHtml}
+                  onChange={(html) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, contactIntroHtml: html },
+                    }))
+                  }
+                  rows={3}
+                />
+              </div>
+
+              {/* Delivery & Return Policy */}
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">
+                    Delivery &amp; Return Policy (/delivery-return-policy)
+                  </h3>
+                  <Link
+                    to="/delivery-return-policy"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#E05A2B]"
+                  >
+                    <span>View Page</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+                <input
+                  type="text"
+                  value={state.builtInPages.deliveryReturnTitle}
+                  onChange={(e) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, deliveryReturnTitle: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
+                />
+                <ImagePickerField
+                  label="Optional Top Banner Image"
+                  value={state.builtInPages.deliveryReturnBannerUrl}
+                  allowEmpty
+                  onChange={(url) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, deliveryReturnBannerUrl: url },
+                    }))
+                  }
+                />
                 <RichTextEditor
                   value={state.builtInPages.deliveryReturnBodyHtml}
                   onChange={(html) =>
@@ -734,13 +1279,29 @@ export function AdminContentBuilderModule() {
                       builtInPages: { ...prev.builtInPages, deliveryReturnBodyHtml: html },
                     }))
                   }
-                  rows={3}
+                  rows={4}
                 />
               </div>
-              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
-                <h3 className="text-sm font-semibold">Privacy Policy &amp; Terms</h3>
+
+              {/* Privacy & Terms */}
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-4">
+                <h3 className="text-sm font-semibold">
+                  Privacy Policy (/privacy-policy) &amp; Terms (/terms)
+                </h3>
+                <input
+                  type="text"
+                  value={state.builtInPages.privacyTitle}
+                  onChange={(e) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, privacyTitle: e.target.value },
+                    }))
+                  }
+                  placeholder="Privacy Policy Title"
+                  className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
+                />
                 <RichTextEditor
-                  label="Privacy Policy"
+                  label="Privacy Policy Body"
                   value={state.builtInPages.privacyBodyHtml}
                   onChange={(html) =>
                     updateState((prev) => ({
@@ -748,10 +1309,22 @@ export function AdminContentBuilderModule() {
                       builtInPages: { ...prev.builtInPages, privacyBodyHtml: html },
                     }))
                   }
-                  rows={3}
+                  rows={4}
+                />
+                <input
+                  type="text"
+                  value={state.builtInPages.termsTitle}
+                  onChange={(e) =>
+                    updateState((prev) => ({
+                      ...prev,
+                      builtInPages: { ...prev.builtInPages, termsTitle: e.target.value },
+                    }))
+                  }
+                  placeholder="Terms Title"
+                  className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-xl"
                 />
                 <RichTextEditor
-                  label="Terms & Conditions"
+                  label="Terms & Conditions Body"
                   value={state.builtInPages.termsBodyHtml}
                   onChange={(html) =>
                     updateState((prev) => ({
@@ -759,70 +1332,314 @@ export function AdminContentBuilderModule() {
                       builtInPages: { ...prev.builtInPages, termsBodyHtml: html },
                     }))
                   }
-                  rows={3}
+                  rows={4}
                 />
               </div>
             </div>
           )}
 
-          {/* 10. CUSTOM PAGES */}
+          {/* 10. CUSTOM PAGES (Full Visual Builder: Hero Image + Rich Text + Unlimited Image/Text Sections) */}
           {activeNode === 'custom_pages' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <form
                 onSubmit={handleCreateCustomPage}
                 className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-wrap items-end gap-3"
               >
-                <div className="flex-1 min-w-[160px]">
-                  <label className="block text-xs font-semibold mb-1">New Custom Page Title</label>
+                <div className="flex-1 min-w-[180px]">
+                  <label className="block text-xs font-semibold mb-1">New Custom Page Title *</label>
                   <input
                     type="text"
                     required
                     value={newPageTitle}
                     onChange={(e) => setNewPageTitle(e.target.value)}
-                    placeholder="e.g. Dhaka Showroom Tour"
+                    placeholder="e.g. Corporate Office Furniture"
                     className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg"
                   />
                 </div>
-                <div className="flex-1 min-w-[150px]">
+                <div className="flex-1 min-w-[160px]">
                   <label className="block text-xs font-semibold mb-1">URL Slug (/p/...)</label>
                   <input
                     type="text"
                     value={newPageSlug}
                     onChange={(e) => setNewPageSlug(e.target.value)}
-                    placeholder="dhaka-showroom"
+                    placeholder="corporate-furniture"
                     className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg font-mono-tabular"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#111111] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs font-semibold rounded-xl cursor-pointer transition-colors"
                 >
-                  + Create Page
+                  + Create Custom Page
                 </button>
               </form>
 
-              {state.customPages.map((pg) => (
-                <div key={pg.id} className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-semibold">{pg.title}</h3>
-                      <p className="text-xs font-mono-tabular text-[#555B66]">/p/{pg.slug}</p>
+              {state.customPages.map((pg) => {
+                const isFocused = focusedSlug === pg.slug;
+                const sections = pg.sections || [];
+                return (
+                  <div
+                    key={pg.id}
+                    className={`bg-white rounded-2xl p-5 sm:p-6 space-y-4 ${
+                      isFocused ? 'border-2 border-[#E05A2B]' : 'border border-[#E5E7EB]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB]">
+                      <div>
+                        <h3 className="text-base font-semibold text-[#111111]">{pg.title}</h3>
+                        <p className="text-xs font-mono-tabular text-[#555B66]">
+                          URL: /p/{pg.slug}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pg.isPublished}
+                            onChange={(e) =>
+                              saveCustomPage({ ...pg, isPublished: e.target.checked })
+                            }
+                          />
+                          <span>Published</span>
+                        </label>
+                        <Link
+                          to={`/p/${pg.slug}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] text-xs font-semibold text-[#111111] hover:border-[#111111]"
+                        >
+                          <span>Preview Page</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => deleteCustomPage(pg.id)}
+                          className="p-1.5 text-red-600 border border-[#E5E7EB] rounded-lg hover:bg-red-50 cursor-pointer"
+                          title="Delete page"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteCustomPage(pg.id)}
-                      className="p-1.5 text-red-600 border border-[#E5E7EB] rounded-lg cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+
+                    {/* Meta & Header Settings */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                          Page Title
+                        </label>
+                        <input
+                          type="text"
+                          value={pg.title}
+                          onChange={(e) => saveCustomPage({ ...pg, title: e.target.value })}
+                          className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                          URL Slug (/p/...)
+                        </label>
+                        <input
+                          type="text"
+                          value={pg.slug}
+                          onChange={(e) =>
+                            saveCustomPage({
+                              ...pg,
+                              slug: e.target.value
+                                .toLowerCase()
+                                .replace(/[^a-z0-9-]+/g, '-')
+                                .replace(/^-+|-+$/g, ''),
+                            })
+                          }
+                          className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg font-mono-tabular"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                          Eyebrow Badge
+                        </label>
+                        <input
+                          type="text"
+                          value={pg.eyebrow || ''}
+                          onChange={(e) => saveCustomPage({ ...pg, eyebrow: e.target.value })}
+                          placeholder="e.g. CHAIR ANGAN"
+                          className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                          Short Subtitle
+                        </label>
+                        <input
+                          type="text"
+                          value={pg.subtitle || ''}
+                          onChange={(e) => saveCustomPage({ ...pg, subtitle: e.target.value })}
+                          placeholder="Optional subtitle under heading..."
+                          className="w-full px-3 py-1.5 text-xs border border-[#E5E7EB] rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <ImagePickerField
+                      label="Top Hero / Cover Image (Optional)"
+                      value={pg.heroImageUrl}
+                      allowEmpty
+                      onChange={(url) => saveCustomPage({ ...pg, heroImageUrl: url })}
+                    />
+
+                    <RichTextEditor
+                      label="Main Page Rich Text Content"
+                      value={pg.bodyHtml}
+                      onChange={(html) => saveCustomPage({ ...pg, bodyHtml: html })}
+                      rows={4}
+                    />
+
+                    {/* Custom Image + Text Blocks */}
+                    <div className="pt-3 border-t border-[#E5E7EB] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-semibold text-[#111111]">
+                            Extra Image &amp; Text Sections ({sections.length})
+                          </h4>
+                          <p className="text-[11px] text-[#555B66]">
+                            এই পেজে যত খুশি ছবি + লেখা + বাটন সেকশন যোগ করুন।
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => addSectionToPage(pg)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111111] hover:bg-[#E05A2B] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Image / Text Section</span>
+                        </button>
+                      </div>
+
+                      {sections.map((sec, sIdx) => (
+                        <div
+                          key={sec.id}
+                          className="p-4 rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#111111]">
+                              Section #{sIdx + 1}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={sIdx === 0}
+                                onClick={() => movePageSection(pg, sIdx, -1)}
+                                className="p-1 bg-white border border-[#E5E7EB] rounded disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sIdx === sections.length - 1}
+                                onClick={() => movePageSection(pg, sIdx, 1)}
+                                className="p-1 bg-white border border-[#E5E7EB] rounded disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deletePageSection(pg, sec.id)}
+                                className="p-1 bg-white border border-red-200 text-red-600 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                                Section Heading
+                              </label>
+                              <input
+                                type="text"
+                                value={sec.heading}
+                                onChange={(e) =>
+                                  updatePageSection(pg, sec.id, { heading: e.target.value })
+                                }
+                                className="w-full px-3 py-1.5 text-xs bg-white border border-[#E5E7EB] rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                                Image Layout
+                              </label>
+                              <select
+                                value={sec.imagePosition || 'right'}
+                                onChange={(e) =>
+                                  updatePageSection(pg, sec.id, {
+                                    imagePosition: e.target.value as
+                                      | 'left'
+                                      | 'right'
+                                      | 'top'
+                                      | 'none',
+                                  })
+                                }
+                                className="w-full px-3 py-1.5 text-xs bg-white border border-[#E5E7EB] rounded-lg"
+                              >
+                                <option value="right">Image on Right + Text on Left</option>
+                                <option value="left">Image on Left + Text on Right</option>
+                                <option value="top">Full-Width Banner Image on Top</option>
+                                <option value="none">Text Only (No Image)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          {sec.imagePosition !== 'none' && (
+                            <ImagePickerField
+                              label="Section Image"
+                              value={sec.imageUrl}
+                              allowEmpty
+                              onChange={(url) => updatePageSection(pg, sec.id, { imageUrl: url })}
+                            />
+                          )}
+
+                          <RichTextEditor
+                            label="Section Text"
+                            value={sec.bodyHtml}
+                            onChange={(html) => updatePageSection(pg, sec.id, { bodyHtml: html })}
+                            rows={3}
+                          />
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                                Optional Button Text
+                              </label>
+                              <input
+                                type="text"
+                                value={sec.ctaLabel || ''}
+                                onChange={(e) =>
+                                  updatePageSection(pg, sec.id, { ctaLabel: e.target.value })
+                                }
+                                placeholder="e.g. Browse Chairs"
+                                className="w-full px-3 py-1.5 text-xs bg-white border border-[#E5E7EB] rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#555B66] mb-1">
+                                Optional Button Link
+                              </label>
+                              <input
+                                type="text"
+                                value={sec.ctaHref || ''}
+                                onChange={(e) =>
+                                  updatePageSection(pg, sec.id, { ctaHref: e.target.value })
+                                }
+                                placeholder="/shop"
+                                className="w-full px-3 py-1.5 text-xs bg-white border border-[#E5E7EB] rounded-lg font-mono-tabular"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <RichTextEditor
-                    value={pg.bodyHtml}
-                    onChange={(html) => saveCustomPage({ ...pg, bodyHtml: html })}
-                    rows={3}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

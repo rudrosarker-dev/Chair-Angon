@@ -1,11 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Menu, Search, ShoppingBag, X } from 'lucide-react';
+import { ChevronDown, Menu, Search, ShoppingBag, User, X } from 'lucide-react';
 import { Link, useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
 import { BrandLogo } from './BrandLogo';
+import { GoogleGIcon } from './GoogleAuthModal';
 
 export function StoreHeader() {
-  const { state, cartCount, setIsCartOpen, trackEvent } = useCms();
+  const {
+    state,
+    cartCount,
+    setIsCartOpen,
+    trackEvent,
+    customerUser,
+    setIsAuthModalOpen,
+  } = useCms();
   const { pathname, navigate } = useRouter();
   const isHome = pathname === '/';
 
@@ -212,6 +220,38 @@ export function StoreHeader() {
                 </span>
               )}
             </button>
+
+            {customerUser ? (
+              <Link
+                to="/account"
+                ariaLabel="My Account and Orders"
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  isTransparent
+                    ? 'bg-white/20 text-white hover:bg-white/30'
+                    : 'bg-[#F8F9FA] text-[#111111] border border-[#E5E7EB] hover:border-[#111111]'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-[#E05A2B] text-white text-[11px] font-bold flex items-center justify-center">
+                  {customerUser.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="max-w-[96px] truncate">{customerUser.name.split(' ')[0]}</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  isTransparent
+                    ? 'bg-white text-[#111111] hover:bg-white/90'
+                    : 'bg-[#111111] text-white hover:bg-[#E05A2B]'
+                }`}
+              >
+                <span className="bg-white p-0.5 rounded-full flex items-center justify-center">
+                  <GoogleGIcon className="w-3 h-3" />
+                </span>
+                <span>Sign in</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -253,6 +293,24 @@ export function StoreHeader() {
                 </span>
               )}
             </button>
+            {customerUser ? (
+              <Link
+                to="/account"
+                ariaLabel="My Account"
+                className="w-7 h-7 rounded-full bg-[#E05A2B] text-white text-xs font-bold flex items-center justify-center"
+              >
+                {customerUser.name.charAt(0).toUpperCase()}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(true)}
+                aria-label="Sign in with Google"
+                className="p-2 rounded-lg"
+              >
+                <User className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -339,7 +397,30 @@ export function StoreHeader() {
                 );
               })}
             </nav>
-            <div className="p-5 border-t border-[#E5E7EB] bg-white/70 text-xs text-[#555B66] space-y-1">
+            <div className="p-5 border-t border-[#E5E7EB] bg-white/70 text-xs text-[#555B66] space-y-2.5">
+              {customerUser ? (
+                <Link
+                  to="/account"
+                  className="w-full py-2 px-3 rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] text-[#111111] font-semibold flex items-center justify-between"
+                >
+                  <span className="truncate">{customerUser.name}</span>
+                  <span className="text-[#E05A2B]">My Orders →</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#111111] text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span className="bg-white p-0.5 rounded-full flex items-center justify-center">
+                    <GoogleGIcon className="w-3.5 h-3.5" />
+                  </span>
+                  <span>Sign in with Google</span>
+                </button>
+              )}
               <p className="font-medium text-[#111111]">{state.settings.freeDeliveryPolicyShort}</p>
               <p>{state.settings.phone}</p>
               <p>{state.settings.address}</p>

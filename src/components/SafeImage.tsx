@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { sanitizeSafeImageSrc } from '../utils/security';
 import { BrandMark } from './BrandLogo';
 
 interface SafeImageProps {
@@ -24,8 +25,9 @@ export function SafeImage({
   fetchPriority,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
+  const safeSrc = sanitizeSafeImageSrc(src);
 
-  if (!src || failed) {
+  if (!safeSrc || failed) {
     return (
       <div
         role="img"
@@ -42,7 +44,7 @@ export function SafeImage({
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={alt}
       loading={loading}
       fetchPriority={fetchPriority}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   ExternalLink,
@@ -47,9 +47,15 @@ type AdminTab =
   | 'settings';
 
 export function AdminLayout() {
-  const { isAdminAuthenticated, setAdminSession, state, pushToast } = useCms();
+  const { isAdminAuthenticated, setAdminSession, state, pushToast, adminJumpTarget } = useCms();
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (adminJumpTarget) {
+      setActiveTab(adminJumpTarget.tab);
+    }
+  }, [adminJumpTarget]);
 
   if (!isAdminAuthenticated) {
     return (

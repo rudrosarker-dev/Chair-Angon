@@ -2,11 +2,13 @@ import { useEffect, useRef } from 'react';
 import { AdminLayout } from './admin/AdminLayout';
 import { CartDrawer } from './components/CartDrawer';
 import { FloatingContactLauncher } from './components/FloatingContactLauncher';
+import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { StoreFooter } from './components/StoreFooter';
 import { StoreHeader } from './components/StoreHeader';
 import { ToastContainer } from './components/ToastContainer';
 import { RouterProvider, useRouter } from './context/RouterContext';
+import { AccountPage } from './pages/AccountPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
 import { BuiltInPolicyPage, ContactPage, CustomCmsPage } from './pages/InfoPages';
@@ -81,6 +83,7 @@ function AppRoutes() {
       return <ProductDetailPage slug={slug} />;
     }
     if (pathname === '/checkout') return <CheckoutPage />;
+    if (pathname === '/account') return <AccountPage />;
     if (pathname.startsWith('/order-success/')) {
       const id = decodeURIComponent(pathname.replace('/order-success/', '').split('/')[0]);
       return <OrderSuccessPage orderId={id} />;
@@ -107,6 +110,7 @@ function AppRoutes() {
       <FloatingContactLauncher />
       <CartDrawer />
       <QuickViewModal />
+      <GoogleAuthModal />
       <ToastContainer />
     </div>
   );
