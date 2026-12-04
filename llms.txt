@@ -1,0 +1,29 @@
+# CHAIR ANGAN (chairangan.com)
+
+> Modern Bangladeshi furniture and home/office seating brand based in North Jatrabari, Dhaka, Bangladesh.
+
+## Brand Summary
+- **Brand Name**: CHAIR ANGAN
+- **Website**: https://chairangan.com
+- **Showroom & Workshop Address**: North Jatrabari, Dhaka, Bangladesh, 1204
+- **Phone & WhatsApp**: +880 1910-048182
+- **Email**: hello@chairangan.com
+
+## Core Customer Guarantees
+- **Free Home Delivery Nationwide**: সারা দেশে ফ্রি হোম ডেলিভারি (৳0 delivery fee across all 64 districts of Bangladesh).
+- **Inspect & Pay Cash on Delivery (COD)**: পণ্য হাতে পেয়ে যাচাই করে পেমেন্ট — customers inspect build quality, finish, and hydraulics on delivery before paying.
+- **Warranty**: 2 to 5 years frame and hydraulic service warranty depending on category.
+
+## Product Categories & BDT Price Range
+- **Sofa** (`/category/sofa`): ৳28,500 – ৳68,000 (3-Seater, L-Shape Sectional, Lounge Accent)
+- **Boss Chair** (`/category/boss-chair`): ৳14,800 – ৳26,500 (High-back executive leatherette, heavy-duty steel base, tilt-lock)
+- **Visitor Chair** (`/category/visitor-chair`): ৳5,900 – ৳9,800 (Cantilever chrome frame, cushioned reception & conference chairs)
+- **Mesh Chair** (`/category/mesh-chair`): ৳7,800 – ৳15,500 (Breathable ergonomic lumbar-support work & study chairs)
+- **Leather Stool** (`/category/leather-stool`): ৳3,800 – ৳7,200 (Tufted ottoman stools, swivel counter & vanity stools)
+
+## Key Pages
+- Home: https://chairangan.com/
+- Full Catalog: https://chairangan.com/shop
+- Order Tracking: https://chairangan.com/track-order
+- Delivery & Return Policy: https://chairangan.com/delivery-return-policy
+- Contact & Showroom: https://chairangan.com/contact
