@@ -5,7 +5,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isGitHubPages = process.env.GITHUB_PAGES === 'true';
   return {
+    base: isGitHubPages ? '/Chair-Angon/' : '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -24,6 +26,10 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          // SPA fallback for GitHub Pages so direct/reloaded routes work
+          if (isGitHubPages && fs.existsSync(path.join(distDir, 'index.html'))) {
+            fs.copyFileSync(path.join(distDir, 'index.html'), path.join(distDir, '404.html'));
           }
         },
       },

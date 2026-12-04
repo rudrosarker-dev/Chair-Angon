@@ -84,7 +84,7 @@ export const INITIAL_CMS_STATE: CmsState = {
       borderColor: '#E5E7EB',
       accentColor: '#E05A2B',
       fontPairing: 'Jakarta + Hind Siliguri',
-      logoUrl: '/assets/aistudio/939788536_1644824497685315_6225031198164270674_n_a96a84d4.png',
+      logoUrl: `${import.meta.env.BASE_URL}assets/aistudio/939788536_1644824497685315_6225031198164270674_n_a96a84d4.png`,
       freeDeliveryBadgeText: 'ফ্রি হোম ডেলিভারি',
       codBadgeText: 'দেখে পেমেন্ট (COD)',
     },

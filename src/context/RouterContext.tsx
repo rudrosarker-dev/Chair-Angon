@@ -12,16 +12,34 @@ const RouterContext = createContext<RouterContextValue>({
   navigate: () => {},
 });
 
+const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+
+function stripBase(pathname: string): string {
+  if (!BASE_PATH) return pathname || '/';
+  if (pathname === BASE_PATH || pathname === `${BASE_PATH}/`) return '/';
+  if (pathname.startsWith(`${BASE_PATH}/`)) {
+    return pathname.slice(BASE_PATH.length) || '/';
+  }
+  return pathname || '/';
+}
+
+function withBase(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  if (!BASE_PATH) return clean;
+  if (clean === '/') return `${BASE_PATH}/`;
+  return `${BASE_PATH}${clean}`;
+}
+
 export function RouterProvider({ children }: { children: React.ReactNode }) {
   const [locationState, setLocationState] = useState(() => ({
-    pathname: window.location.pathname || '/',
+    pathname: stripBase(window.location.pathname),
     search: window.location.search || '',
   }));
 
   useEffect(() => {
     const onPopState = () => {
       setLocationState({
-        pathname: window.location.pathname || '/',
+        pathname: stripBase(window.location.pathname),
         search: window.location.search || '',
       });
     };
@@ -32,11 +50,12 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   const navigate = useCallback((to: string) => {
     const clean = to.startsWith('/') ? to : `/${to}`;
     const url = new URL(clean, window.location.origin);
-    if (url.pathname === window.location.pathname && url.search === window.location.search) {
+    const fullPath = withBase(url.pathname);
+    if (fullPath === window.location.pathname && url.search === window.location.search) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    window.history.pushState({}, '', `${fullPath}${url.search}`);
     setLocationState({ pathname: url.pathname, search: url.search });
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
@@ -91,7 +110,7 @@ export function Link({
 
   return (
     <a
-      href={to}
+      href={withBase(to)}
       className={className}
       style={style}
       aria-label={ariaLabel}
