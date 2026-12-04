@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --brand-bg: #FFFFFF;
+    --brand-surface: #F8F9FA;
+    --brand-ink: #111111;
+    --brand-stone: #555B66;
+    --brand-border: #E5E7EB;
+    --brand-accent: #E05A2B;
+    --brand-accent-hover: #C84B20;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, sans-serif;
+    scroll-behavior: smooth;
+    background-color: var(--brand-bg);
+    color: var(--brand-ink);
+  }
+
+  body {
+    background-color: var(--brand-bg);
+    color: var(--brand-ink);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom hairline scrollbar for horizontal carousels */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Strict hover-only single underline in Terracotta Orange (#E05A2B) for desktop nav links */
+.nav-hover-underline {
+  position: relative;
+}
+.nav-hover-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  background-color: var(--brand-accent, #E05A2B);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nav-hover-underline:hover::after {
+  transform: scaleX(1);
+}
+
+/* Safe Rich Text prose styling */
+.cms-richtext p {
+  margin-bottom: 0.75rem;
+}
+.cms-richtext p:last-child {
+  margin-bottom: 0;
+}
+.cms-richtext ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.cms-richtext ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.cms-richtext a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--brand-accent);
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

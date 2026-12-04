@@ -1,0 +1,21 @@
+{
+  "name": "CHAIR ANGAN — Modern Seating & Furniture Bangladesh",
+  "short_name": "CHAIR ANGAN",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#111111",
+  "description": "Handcrafted Sofa, Boss Chair, Visitor Chair, Mesh Chair & Leather Stool with Free Home Delivery across Bangladesh.",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/assets/aistudio/939788536_1644824497685315_6225031198164270674_n_a96a84d4.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
