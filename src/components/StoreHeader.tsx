@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, Search, ShoppingBag, User, X } from 'lucide-react';
 import { Link, useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
+import { useOverlayBehavior } from '../utils/useOverlayBehavior';
 import { BrandLogo } from './BrandLogo';
-import { GoogleGIcon } from './GoogleAuthModal';
 
 export function StoreHeader() {
   const {
@@ -19,10 +19,17 @@ export function StoreHeader() {
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileCatOpen, setMobileCatOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [catDropdownOpen, setCatDropdownOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const closeMobileMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+  }, []);
+
+  useOverlayBehavior(mobileMenuOpen, closeMobileMenu);
 
   useEffect(() => {
     const onScroll = () => {
@@ -42,6 +49,7 @@ export function StoreHeader() {
   // Close mobile menu on route change
   useEffect(() => {
     setMobileMenuOpen(false);
+    setMobileCatOpen(false);
     setCatDropdownOpen(false);
   }, [pathname]);
 
@@ -337,45 +345,69 @@ export function StoreHeader() {
 
       {/* Mobile Slide-Out Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex overscroll-contain">
           <button
             type="button"
             aria-label="Close navigation drawer backdrop"
-            onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+            onClick={closeMobileMenu}
+            className="fixed inset-0 bg-black/45 backdrop-blur-[1px] touch-none animate-overlay-fade"
           />
-          <aside className="relative w-[82%] max-w-xs bg-white text-[#111111] h-full flex flex-col shadow-2xl z-10">
-            <div className="flex items-center justify-between px-5 h-14 border-b border-[#E5E7EB]">
+          <aside className="relative w-[82%] max-w-xs bg-white text-[#111111] h-full flex flex-col shadow-2xl z-10 animate-drawer-left overscroll-contain">
+            <div className="flex items-center justify-between px-5 h-14 border-b border-[#E5E7EB] shrink-0">
               <BrandLogo brandName={state.settings.brandName} compact />
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={closeMobileMenu}
                 aria-label="Close navigation menu"
                 className="p-2 -mr-2 text-[#555B66]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto py-4 px-5 space-y-1">
+            <nav className="flex-1 overflow-y-auto overscroll-contain py-3 px-5 space-y-0.5">
               {headerNavItems.map((item) => {
                 if (item.isDropdown) {
                   return (
-                    <div key={item.id} className="py-2">
-                      <div className="text-xs font-semibold tracking-wider text-[#555B66] uppercase mb-2">
-                        {item.label}
-                      </div>
-                      <div className="pl-3 space-y-1 border-l border-[#E5E7EB]">
-                        {visibleCategories.map((cat) => (
-                          <Link
-                            key={cat.id}
-                            to={`/category/${cat.slug}`}
-                            className="flex items-center justify-between py-2 text-sm text-[#111111]"
-                          >
-                            <span>{cat.name}</span>
-                            <span className="text-xs text-[#555B66]">{cat.banglaLabel}</span>
-                          </Link>
-                        ))}
-                      </div>
+                    <div key={item.id} className="border-b border-[#E5E7EB]/60">
+                      <button
+                        type="button"
+                        aria-expanded={mobileCatOpen}
+                        onClick={() => setMobileCatOpen((prev) => !prev)}
+                        className="w-full flex items-center justify-between py-3 text-[15px] text-[#111111]/90 font-medium cursor-pointer"
+                      >
+                        <span>{item.label}</span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-[#555B66] transition-transform duration-200 ${
+                            mobileCatOpen ? 'rotate-180 text-[#E05A2B]' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {mobileCatOpen && (
+                        <div className="pl-3 pb-2.5 space-y-0.5 border-l-2 border-[#E05A2B]/30 mb-1">
+                          {visibleCategories.map((cat) => (
+                            <Link
+                              key={cat.id}
+                              to={`/category/${cat.slug}`}
+                              className="flex items-center justify-between py-2 px-2 rounded-lg text-sm text-[#111111] hover:bg-[#F8F9FA]"
+                            >
+                              <span>{cat.name}</span>
+                              <span className="text-xs text-[#555B66]">{cat.banglaLabel}</span>
+                            </Link>
+                          ))}
+                          {item.subItems
+                            ?.filter((s) => s.isVisible)
+                            .map((sub) => (
+                              <Link
+                                key={sub.id}
+                                to={sub.href}
+                                className="block py-2 px-2 rounded-lg text-sm text-[#111111] hover:bg-[#F8F9FA]"
+                              >
+                                {sub.label}
+                              </Link>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   );
                 }
@@ -383,7 +415,7 @@ export function StoreHeader() {
                   <Link
                     key={item.id}
                     to={item.href}
-                    className={`block py-2.5 text-[15px] border-b border-[#E5E7EB]/60 ${
+                    className={`block py-3 text-[15px] border-b border-[#E5E7EB]/60 ${
                       pathname === item.href ? 'font-semibold text-[#111111]' : 'text-[#111111]/85'
                     }`}
                   >
@@ -392,33 +424,9 @@ export function StoreHeader() {
                 );
               })}
             </nav>
-            <div className="p-5 border-t border-[#E5E7EB] bg-white/70 text-xs text-[#555B66] space-y-2.5">
-              {customerUser ? (
-                <Link
-                  to="/account"
-                  className="w-full py-2 px-3 rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] text-[#111111] font-semibold flex items-center justify-between"
-                >
-                  <span className="truncate">{customerUser.name}</span>
-                  <span className="text-[#E05A2B]">My Orders →</span>
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setIsAuthModalOpen(true);
-                  }}
-                  className="w-full py-2.5 px-3 rounded-xl bg-[#111111] text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span className="bg-white p-0.5 rounded-full flex items-center justify-center">
-                    <GoogleGIcon className="w-3.5 h-3.5" />
-                  </span>
-                  <span>Sign in with Google</span>
-                </button>
-              )}
+            <div className="px-5 py-3.5 border-t border-[#E5E7EB] bg-[#F8F9FA]/60 text-xs text-[#555B66] space-y-0.5 shrink-0">
               <p className="font-medium text-[#111111]">{state.settings.freeDeliveryPolicyShort}</p>
-              <p>{state.settings.phone}</p>
-              <p>{state.settings.address}</p>
+              <p className="font-mono-tabular">{state.settings.phone}</p>
             </div>
           </aside>
         </div>

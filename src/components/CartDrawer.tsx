@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Minus, Plus, ShoppingBag, Tag, Trash2, Truck, X } from 'lucide-react';
 import { useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
+import { useOverlayBehavior } from '../utils/useOverlayBehavior';
 import { SafeImage } from './SafeImage';
 
 export function CartDrawer() {
@@ -19,6 +20,11 @@ export function CartDrawer() {
   } = useCms();
   const { navigate } = useRouter();
   const [couponDraft, setCouponDraft] = useState(appliedCouponCode);
+  const closeCart = useCallback(() => {
+    setIsCartOpen(false);
+  }, [setIsCartOpen]);
+
+  useOverlayBehavior(isCartOpen, closeCart);
 
   if (!isCartOpen) return null;
 
@@ -37,17 +43,18 @@ export function CartDrawer() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex justify-end overscroll-contain">
       <button
         type="button"
         aria-label="Close cart drawer"
-        onClick={() => setIsCartOpen(false)}
-        className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+        onClick={closeCart}
+        className="fixed inset-0 bg-black/45 backdrop-blur-[1px] touch-none animate-overlay-fade"
       />
       <aside
         role="dialog"
+        aria-modal="true"
         aria-label="Shopping Cart"
-        className="relative w-full max-w-md bg-[#F8F9FA] text-[#111111] h-full flex flex-col shadow-2xl z-10"
+        className="relative w-full max-w-md bg-[#F8F9FA] text-[#111111] h-full flex flex-col shadow-2xl z-10 overscroll-contain animate-drawer-right"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-white border-b border-[#E5E7EB]">
@@ -74,7 +81,7 @@ export function CartDrawer() {
         </div>
 
         {/* Items List */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
           {cartTotals.items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
               <ShoppingBag className="w-10 h-10 text-[#555B66]/40 mb-3" />

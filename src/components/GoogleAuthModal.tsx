@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Lock, ShieldCheck, X } from 'lucide-react';
 import { useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
+import { useOverlayBehavior } from '../utils/useOverlayBehavior';
 
 export function GoogleGIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -42,6 +43,11 @@ export function GoogleAuthModal() {
   const [previewName, setPreviewName] = useState('Mahmudul Hasan');
   const [previewEmail, setPreviewEmail] = useState('mahmudul.customer@gmail.com');
   const [error, setError] = useState<string | null>(null);
+  const closeModal = useCallback(() => {
+    setIsAuthModalOpen(false);
+  }, [setIsAuthModalOpen]);
+
+  useOverlayBehavior(isAuthModalOpen, closeModal);
 
   if (!isAuthModalOpen) return null;
 
@@ -75,19 +81,19 @@ export function GoogleAuthModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overscroll-contain">
       <button
         type="button"
         aria-label="Close sign in dialog"
-        onClick={() => setIsAuthModalOpen(false)}
-        className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
+        onClick={closeModal}
+        className="fixed inset-0 bg-black/55 backdrop-blur-[2px] touch-none animate-overlay-fade"
       />
 
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="google-auth-title"
-        className="relative z-10 w-full max-w-md bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5"
+        className="relative z-10 w-full max-w-md bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5 animate-modal-pop"
       >
         <div className="flex items-start justify-between gap-3">
           <div>

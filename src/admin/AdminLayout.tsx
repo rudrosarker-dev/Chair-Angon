@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   ExternalLink,
@@ -20,6 +20,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { SeoHead } from '../components/SeoHead';
 import { Link } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
+import { useOverlayBehavior } from '../utils/useOverlayBehavior';
 import { AdminLogin } from './AdminLogin';
 
 // Lazy-load each Admin tab so mobile/desktop Admin loads instantaneously
@@ -74,6 +75,11 @@ export function AdminLayout() {
   const { isAdminAuthenticated, setAdminSession, state, pushToast, adminJumpTarget } = useCms();
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const closeAdminSidebar = useCallback(() => {
+    setMobileSidebarOpen(false);
+  }, []);
+
+  useOverlayBehavior(mobileSidebarOpen, closeAdminSidebar);
 
   useEffect(() => {
     if (adminJumpTarget) {
@@ -209,14 +215,16 @@ export function AdminLayout() {
 
       {/* Mobile Slide-Out Sidebar Drawer */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+        <div className="fixed inset-0 z-50 lg:hidden flex no-print overscroll-contain">
           <button
             type="button"
             aria-label="Close admin sidebar overlay"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="fixed inset-0 bg-black/45"
+            onClick={closeAdminSidebar}
+            className="fixed inset-0 bg-black/45 touch-none animate-overlay-fade"
           />
-          <aside className="relative z-10 w-64 h-full shadow-2xl">{renderSidebarBody()}</aside>
+          <aside className="relative z-10 w-64 h-full shadow-2xl animate-drawer-left overscroll-contain">
+            {renderSidebarBody()}
+          </aside>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Loader2, SlidersHorizontal, X } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
 import { SafeImage } from '../components/SafeImage';
@@ -6,6 +6,7 @@ import { SeoHead } from '../components/SeoHead';
 import { Link, useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
+import { useOverlayBehavior } from '../utils/useOverlayBehavior';
 
 type SortMode = 'default' | 'newest' | 'price_asc' | 'price_desc';
 
@@ -15,6 +16,10 @@ export function ShopPage({ categorySlug }: { categorySlug?: string }) {
   const urlQuery = new URLSearchParams(search).get('q') || '';
 
   const [filterOpen, setFilterOpen] = useState(false);
+  const closeFilterDrawer = useCallback(() => {
+    setFilterOpen(false);
+  }, []);
+  useOverlayBehavior(filterOpen, closeFilterDrawer);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     categorySlug ? [categorySlug] : []
   );
@@ -306,33 +311,34 @@ export function ShopPage({ categorySlug }: { categorySlug?: string }) {
         )}
       </section>
 
-      {/* Slide-in Filter Drawer (Right drawer on desktop, Bottom sheet on mobile) */}
+      {/* Full-Height Slide-In Filter & Sort Drawer (Zero Background Scroll + Back Button Support) */}
       {filterOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end">
+        <div className="fixed inset-0 z-50 flex justify-end overscroll-contain">
           <button
             type="button"
             aria-label="Close filter drawer"
-            onClick={() => setFilterOpen(false)}
-            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+            onClick={closeFilterDrawer}
+            className="fixed inset-0 bg-black/45 backdrop-blur-[1px] touch-none animate-overlay-fade"
           />
           <aside
             role="dialog"
+            aria-modal="true"
             aria-label="Filter and sort products"
-            className="relative z-10 w-full sm:max-w-sm bg-white text-[#111111] rounded-t-2xl sm:rounded-none max-h-[85vh] sm:max-h-full sm:h-full flex flex-col shadow-2xl"
+            className="relative z-10 w-[86%] max-w-sm bg-white text-[#111111] h-full flex flex-col shadow-2xl overscroll-contain animate-drawer-right"
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB]">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB] shrink-0">
               <h2 className="text-base font-semibold">Filters &amp; Sort</h2>
               <button
                 type="button"
-                onClick={() => setFilterOpen(false)}
+                onClick={closeFilterDrawer}
                 aria-label="Close filters"
-                className="p-1.5 text-[#555B66] hover:text-[#111111]"
+                className="p-2 -mr-1.5 text-[#555B66] hover:text-[#111111] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-6">
               {/* Sort */}
               <div>
                 <label
@@ -420,7 +426,7 @@ export function ShopPage({ categorySlug }: { categorySlug?: string }) {
                 </label>
               </div>
 
-              <div className="p-5 border-t border-[#E5E7EB] flex gap-3">
+              <div className="p-4 sm:p-5 border-t border-[#E5E7EB] bg-white shrink-0 flex gap-3">
                 <button
                   type="button"
                   onClick={clearFilters}
@@ -430,7 +436,7 @@ export function ShopPage({ categorySlug }: { categorySlug?: string }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFilterOpen(false)}
+                  onClick={closeFilterDrawer}
                   className="flex-1 py-2.5 bg-[#E05A2B] text-white text-xs font-semibold rounded-xl hover:bg-[#C84B20] transition-colors cursor-pointer"
                 >
                   Show {filteredProducts.length} Items
