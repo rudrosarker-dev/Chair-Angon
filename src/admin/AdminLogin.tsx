@@ -36,7 +36,9 @@ export function saveLockoutState(next: LoginLockoutState) {
 export function AdminLogin() {
   const { setAdminSession, state, pushToast } = useCms();
   const supabaseReady = isSupabaseConfigured();
-  const isProdMissingSupabase = import.meta.env.PROD && !supabaseReady;
+  const allowPreviewMode =
+    !supabaseReady && (!import.meta.env.PROD || import.meta.env.VITE_ENABLE_DEMO_ADMIN === 'true');
+  const isProdMissingSupabase = import.meta.env.PROD && !supabaseReady && !allowPreviewMode;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -87,9 +89,8 @@ export function AdminLogin() {
         return;
       }
 
-      // Strictly guarded behind !import.meta.env.PROD && !isSupabaseConfigured().
-      // Vite dead-code eliminates this entire block from production builds (dist/).
-      if (!import.meta.env.PROD && !isSupabaseConfigured()) {
+      // Preview / Demo mode when Supabase is not configured (dev or explicit VITE_ENABLE_DEMO_ADMIN=true).
+      if (allowPreviewMode) {
         const enteredHash = await sha256Hex(`chairangan:${password}`);
         const devFallbackHash = await sha256Hex('chairangan:ChairAngan2026!');
 
@@ -102,7 +103,7 @@ export function AdminLogin() {
           saveLockoutState(reset);
           setLockout(reset);
           setAdminSession(`preview-session-${Date.now()}`);
-          pushToast('Signed in to CHAIR ANGAN Admin', 'success');
+          pushToast('Signed in to CHAIR ANGAN Admin (Preview Mode)', 'success');
           return;
         }
 
@@ -146,6 +147,18 @@ export function AdminLogin() {
             Sign in with your administrator email and password to manage CHAIR ANGAN.
           </p>
         </div>
+
+        {allowPreviewMode && (
+          <div
+            role="status"
+            className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs space-y-1"
+          >
+            <div className="font-semibold">Preview Mode Active (Local Browser Storage)</div>
+            <div>
+              Changes are saved in this browser until Supabase is connected.
+            </div>
+          </div>
+        )}
 
         {isProdMissingSupabase && (
           <div
