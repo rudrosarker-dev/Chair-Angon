@@ -6,7 +6,6 @@ import {
   MapPin,
   Package,
   Printer,
-  ShieldCheck,
   Truck,
 } from 'lucide-react';
 import { GoogleGIcon } from '../components/GoogleAuthModal';
@@ -23,7 +22,7 @@ export function AccountPage() {
     state,
     customerUser,
     customerOrders,
-    setIsAuthModalOpen,
+    triggerGoogleSignIn,
     updateCustomerProfile,
     signOutCustomer,
   } = useCms();
@@ -86,13 +85,13 @@ export function AccountPage() {
           </div>
           <button
             type="button"
-            onClick={() => setIsAuthModalOpen(true)}
+            onClick={() => triggerGoogleSignIn('/account')}
             className="w-full py-3 px-5 bg-[#111111] hover:bg-[#E05A2B] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-3 transition-colors cursor-pointer"
           >
             <span className="bg-white p-1 rounded-full flex items-center justify-center">
               <GoogleGIcon className="w-4 h-4" />
             </span>
-            <span>Sign in with Google</span>
+            <span>Continue with Google</span>
           </button>
         </div>
       </main>
@@ -123,15 +122,9 @@ export function AccountPage() {
               </div>
             )}
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-semibold text-[#111111]">
-                  {customerUser.name}
-                </h1>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                  <ShieldCheck className="w-3 h-3" />
-                  <span>Google Verified</span>
-                </span>
-              </div>
+              <h1 className="text-lg sm:text-xl font-semibold text-[#111111]">
+                {customerUser.name}
+              </h1>
               <p className="text-xs sm:text-sm text-[#555B66]">{customerUser.email}</p>
             </div>
           </div>

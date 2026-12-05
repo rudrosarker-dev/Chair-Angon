@@ -6,8 +6,10 @@ import { formatBDT } from '../utils/commerce';
 import { downloadOrderInvoice, printOrderInvoice } from '../utils/invoice';
 
 export function OrderSuccessPage({ orderId }: { orderId: string }) {
-  const { state, pushToast } = useCms();
-  const order = state.orders.find((o) => o.id === orderId);
+  const { state, customerOrders, pushToast } = useCms();
+  const order =
+    state.orders.find((o) => o.id === orderId) ||
+    customerOrders.find((o) => o.id === orderId);
 
   if (!order) {
     return (

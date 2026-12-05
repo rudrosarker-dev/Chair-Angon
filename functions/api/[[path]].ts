@@ -216,6 +216,31 @@ async function signSessionToken(env: Env, payload: Omit<SessionPayload, 'exp'>):
   return `${body}.${sig}`;
 }
 
+const UI_HINT_COOKIE_NAME = 'chair_angan_ui_hint';
+
+function serializeUiHintCookie(value: string, maxAgeSeconds: number): string {
+  return [
+    `${UI_HINT_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+    'Secure',
+  ].join('; ');
+}
+
+function uiHintCookie(payload: {
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  role: 'customer' | 'admin';
+}): string {
+  return serializeUiHintCookie(JSON.stringify(payload), SESSION_TTL_SECONDS);
+}
+
+function clearUiHintCookie(): string {
+  return serializeUiHintCookie('', 0);
+}
+
 async function sessionCookie(env: Env, payload: Omit<SessionPayload, 'exp'>): Promise<string> {
   return serializeCookie(SESSION_COOKIE_NAME, await signSessionToken(env, payload), SESSION_TTL_SECONDS);
 }
@@ -403,8 +428,7 @@ async function queryRows<T = Record<string, unknown>>(
 // Mirrors neon/schema.sql — run idempotently once per isolate so a fresh
 // Neon project works even before the schema is pasted into the SQL editor.
 const SCHEMA_STATEMENTS = [
-  'CREATE EXTENSION IF NOT EXISTS "pgcrypto"',
-  `CREATE TABLE IF NOT EXISTS users (
+  `CREATE TABLE IF NOT EXISTS chair_angan_users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     google_sub TEXT UNIQUE,
     email TEXT UNIQUE NOT NULL,
@@ -420,14 +444,14 @@ const SCHEMA_STATEMENTS = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  `CREATE TABLE IF NOT EXISTS cms_documents (
+  `CREATE TABLE IF NOT EXISTS chair_angan_cms_documents (
     key TEXT PRIMARY KEY,
     payload JSONB NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  `CREATE TABLE IF NOT EXISTS orders (
+  `CREATE TABLE IF NOT EXISTS chair_angan_orders (
     id TEXT PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    user_id UUID REFERENCES chair_angan_users(id) ON DELETE SET NULL,
     customer_email TEXT NOT NULL,
     customer_name TEXT NOT NULL,
     phone TEXT NOT NULL,
@@ -436,11 +460,11 @@ const SCHEMA_STATEMENTS = [
     upazila TEXT NOT NULL,
     address TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    items JSONB NOT NULL,
-    subtotal_bdt INTEGER NOT NULL CHECK (subtotal_bdt >= 0),
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    subtotal_bdt INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_bdt >= 0),
     discount_bdt INTEGER NOT NULL DEFAULT 0 CHECK (discount_bdt >= 0),
-    delivery_fee_bdt INTEGER NOT NULL DEFAULT 0 CHECK (delivery_fee_bdt = 0),
-    total_bdt INTEGER NOT NULL CHECK (total_bdt >= 0),
+    delivery_fee_bdt INTEGER NOT NULL DEFAULT 0 CHECK (delivery_fee_bdt >= 0),
+    total_bdt INTEGER NOT NULL DEFAULT 0 CHECK (total_bdt >= 0),
     coupon_code TEXT,
     payment_method TEXT NOT NULL DEFAULT 'COD',
     payment_trx_id TEXT UNIQUE,
@@ -454,18 +478,19 @@ const SCHEMA_STATEMENTS = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  'CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id, created_at DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone)',
-  'CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at DESC)',
-  `CREATE TABLE IF NOT EXISTS blocked_phones (
+  'CREATE INDEX IF NOT EXISTS idx_ca_orders_user_id ON chair_angan_orders(user_id, created_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_ca_orders_email ON chair_angan_orders(LOWER(customer_email), created_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_ca_orders_phone ON chair_angan_orders(phone)',
+  'CREATE INDEX IF NOT EXISTS idx_ca_orders_status ON chair_angan_orders(status, created_at DESC)',
+  `CREATE TABLE IF NOT EXISTS chair_angan_blocked_phones (
     id TEXT PRIMARY KEY,
     phone TEXT UNIQUE NOT NULL,
     reason TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  `CREATE TABLE IF NOT EXISTS contact_messages (
+  `CREATE TABLE IF NOT EXISTS chair_angan_contact_messages (
     id TEXT PRIMARY KEY,
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES chair_angan_users(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
     email TEXT NOT NULL DEFAULT '',
@@ -473,212 +498,67 @@ const SCHEMA_STATEMENTS = [
     is_read BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  'CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at DESC)',
-  // Self-healing column additions: if the tables were first created from a
-  // different schema draft, add every column the API relies on.
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT',
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT',
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT',
-  "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_division TEXT DEFAULT 'Dhaka'",
-  "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_district TEXT DEFAULT 'Dhaka'",
-  "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_upazila TEXT DEFAULT 'Jatrabari'",
-  "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_address TEXT DEFAULT ''",
-  "ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'customer'",
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false',
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE cms_documents ADD COLUMN IF NOT EXISTS payload JSONB',
-  'ALTER TABLE cms_documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_id UUID',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_email TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_name TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS phone TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS division TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS district TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS upazila TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS address TEXT',
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''",
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS items JSONB NOT NULL DEFAULT '[]'::jsonb",
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS subtotal_bdt INTEGER NOT NULL DEFAULT 0',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_bdt INTEGER NOT NULL DEFAULT 0',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_fee_bdt INTEGER NOT NULL DEFAULT 0',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_bdt INTEGER NOT NULL DEFAULT 0',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code TEXT',
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'COD'",
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_trx_id TEXT',
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'Pending'",
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS risk_level TEXT NOT NULL DEFAULT 'Low'",
-  "ALTER TABLE orders ADD COLUMN IF NOT EXISTS risk_reasons JSONB NOT NULL DEFAULT '[]'::jsonb",
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_partner TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_tracking_id TEXT',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE blocked_phones ADD COLUMN IF NOT EXISTS phone TEXT',
-  'ALTER TABLE blocked_phones ADD COLUMN IF NOT EXISTS reason TEXT',
-  'ALTER TABLE blocked_phones ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS user_id UUID',
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS name TEXT',
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS phone TEXT',
-  "ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT ''",
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS message TEXT',
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT false',
-  'ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  'CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users(email)',
-  'CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique_idx ON users(google_sub)',
-  'CREATE UNIQUE INDEX IF NOT EXISTS orders_payment_trx_unique_idx ON orders(payment_trx_id)',
-  'CREATE UNIQUE INDEX IF NOT EXISTS blocked_phones_phone_unique_idx ON blocked_phones(phone)',
+  'CREATE INDEX IF NOT EXISTS idx_ca_contact_messages_created ON chair_angan_contact_messages(created_at DESC)',
 ];
 
 let schemaPromise: Promise<void> | null = null;
 
-// Columns the API relies on, per table, with definitions for targeted
-// self-healing. A one-query check keeps a healthy database on a fast path;
-// only genuinely missing columns/indexes get DDL (running dozens of ALTERs
-// per isolate over the HTTP driver is slow and lock-prone).
-const COLUMN_DEFS: Record<string, Record<string, string>> = {
-  users: {
-    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
-    google_sub: 'TEXT',
-    email: 'TEXT',
-    name: 'TEXT',
-    avatar_url: 'TEXT',
-    phone: 'TEXT',
-    default_division: "TEXT DEFAULT 'Dhaka'",
-    default_district: "TEXT DEFAULT 'Dhaka'",
-    default_upazila: "TEXT DEFAULT 'Jatrabari'",
-    default_address: "TEXT DEFAULT ''",
-    role: "TEXT NOT NULL DEFAULT 'customer'",
-    email_verified: 'BOOLEAN NOT NULL DEFAULT false',
-    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  },
-  cms_documents: {
-    key: 'TEXT PRIMARY KEY',
-    payload: 'JSONB',
-    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  },
-  orders: {
-    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
-    user_id: 'UUID',
-    customer_email: 'TEXT',
-    customer_name: 'TEXT',
-    phone: 'TEXT',
-    division: 'TEXT',
-    district: 'TEXT',
-    upazila: 'TEXT',
-    address: 'TEXT',
-    note: "TEXT NOT NULL DEFAULT ''",
-    items: "JSONB NOT NULL DEFAULT '[]'::jsonb",
-    subtotal_bdt: 'INTEGER NOT NULL DEFAULT 0',
-    discount_bdt: 'INTEGER NOT NULL DEFAULT 0',
-    delivery_fee_bdt: 'INTEGER NOT NULL DEFAULT 0',
-    total_bdt: 'INTEGER NOT NULL DEFAULT 0',
-    coupon_code: 'TEXT',
-    payment_method: "TEXT NOT NULL DEFAULT 'COD'",
-    payment_trx_id: 'TEXT',
-    status: "TEXT NOT NULL DEFAULT 'Pending'",
-    risk_level: "TEXT NOT NULL DEFAULT 'Low'",
-    risk_reasons: "JSONB NOT NULL DEFAULT '[]'::jsonb",
-    courier_partner: 'TEXT',
-    courier_tracking_id: 'TEXT',
-    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  },
-  blocked_phones: {
-    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
-    phone: 'TEXT',
-    reason: 'TEXT',
-    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  },
-  contact_messages: {
-    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
-    user_id: 'UUID',
-    name: 'TEXT',
-    phone: 'TEXT',
-    email: "TEXT NOT NULL DEFAULT ''",
-    message: 'TEXT',
-    is_read: 'BOOLEAN NOT NULL DEFAULT false',
-    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-  },
-};
-
-const UNIQUE_INDEXES: Record<string, string> = {
-  users_email_unique_idx: 'CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users(email)',
-  users_google_sub_unique_idx:
-    'CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique_idx ON users(google_sub)',
-  orders_payment_trx_unique_idx:
-    'CREATE UNIQUE INDEX IF NOT EXISTS orders_payment_trx_unique_idx ON orders(payment_trx_id)',
-  blocked_phones_phone_unique_idx:
-    'CREATE UNIQUE INDEX IF NOT EXISTS blocked_phones_phone_unique_idx ON blocked_phones(phone)',
-};
+const REQUIRED_TABLES = [
+  'chair_angan_users',
+  'chair_angan_cms_documents',
+  'chair_angan_orders',
+  'chair_angan_blocked_phones',
+  'chair_angan_contact_messages',
+] as const;
 
 async function ensureDatabaseSchema(env: Env): Promise<void> {
   if (!isDatabaseConfigured(env)) return;
   if (!schemaPromise) {
     const sql = getSql(env);
     schemaPromise = (async () => {
-      let missing: string[] = [];
-      let missingIndexes: string[] = [];
       try {
-        const rows = await queryRows<{ kind: string; name: string }>(
+        const rows = await queryRows<{ tablename: string }>(
           sql,
-          `SELECT 'column' AS kind, table_name || '.' || column_name AS name
-             FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name IN ('users', 'cms_documents', 'orders', 'blocked_phones', 'contact_messages')
-           UNION ALL
-           SELECT 'index' AS kind, indexname AS name
-             FROM pg_indexes WHERE schemaname = 'public'`,
+          `SELECT tablename FROM pg_tables
+            WHERE schemaname = 'public'
+              AND tablename IN ('chair_angan_users', 'chair_angan_cms_documents', 'chair_angan_orders', 'chair_angan_blocked_phones', 'chair_angan_contact_messages')`,
           []
         );
-        const presentColumns = new Set(
-          rows.filter((r) => r.kind === 'column').map((r) => r.name)
-        );
-        const presentIndexes = new Set(
-          rows.filter((r) => r.kind === 'index').map((r) => r.name)
-        );
-        for (const [table, columns] of Object.entries(COLUMN_DEFS)) {
-          for (const column of Object.keys(columns)) {
-            if (!presentColumns.has(`${table}.${column}`)) missing.push(`${table}.${column}`);
-          }
+        const existing = new Set(rows.map((r) => r.tablename));
+        if (REQUIRED_TABLES.every((t) => existing.has(t))) {
+          return;
         }
-        missingIndexes = Object.keys(UNIQUE_INDEXES).filter(
-          (name) => !presentIndexes.has(name)
-        );
-        if (missing.length === 0 && missingIndexes.length === 0) return;
-        console.error(
-          `schema incomplete, healing. missing columns: ${missing.join(', ') || 'none'}; missing indexes: ${missingIndexes.join(', ') || 'none'}`
-        );
       } catch (err) {
-        console.error(
-          'schema check failed:',
-          err instanceof Error ? err.message : String(err)
-        );
-        return;
+        console.error('schema check failed:', err instanceof Error ? err.message : String(err));
       }
-      const statements: string[] = [];
-      const missingTables = new Set(missing.map((m) => m.split('.')[0]));
+
+      let allOk = true;
       for (const statement of SCHEMA_STATEMENTS) {
-        const match = statement.match(/^CREATE TABLE IF NOT EXISTS (\w+)/);
-        if (match && missingTables.has(match[1])) statements.push(statement);
-      }
-      for (const item of missing) {
-        const [table, column] = item.split('.');
-        const definition = COLUMN_DEFS[table][column].replace(' PRIMARY KEY', '');
-        statements.push(
-          `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${definition}`
-        );
-      }
-      for (const name of missingIndexes) statements.push(UNIQUE_INDEXES[name]);
-      for (const statement of statements) {
         try {
           await sql.query(statement, []);
         } catch (err) {
+          allOk = false;
           console.error(
-            `schema heal failed (${statement.slice(0, 60)}...):`,
+            `schema init statement failed (${statement.slice(0, 60)}...):`,
             err instanceof Error ? err.message : String(err)
           );
         }
+      }
+
+      // One-time best-effort migration of public_catalog if previously stored in cms_documents
+      try {
+        await sql.query(
+          `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
+           SELECT key, payload, updated_at FROM cms_documents WHERE key = 'public_catalog'
+           ON CONFLICT (key) DO NOTHING`,
+          []
+        );
+      } catch {
+        // Ignore if legacy cms_documents table does not exist
+      }
+
+      if (!allOk) {
+        schemaPromise = null;
       }
     })();
   }
@@ -700,7 +580,7 @@ async function loadPublicCatalog(env: Env): Promise<PublicCatalog> {
   await ensureDatabaseSchema(env);
   const rows = await queryRows<{ payload: Partial<CmsState> }>(
     getSql(env),
-    'SELECT payload FROM cms_documents WHERE key = $1 LIMIT 1',
+    'SELECT payload FROM chair_angan_cms_documents WHERE key = $1 LIMIT 1',
     ['public_catalog']
   );
   const stored = rows[0]?.payload || {};
@@ -891,12 +771,16 @@ async function handleAuthMe(request: Request, env: Env): Promise<Response> {
   if (isDatabaseConfigured(env) && session.userId !== 'env-admin') {
     try {
       await ensureDatabaseSchema(env);
-      const rows = await queryRows(
-        getSql(env),
-        `SELECT id, email, name, avatar_url, phone, default_division, default_district, default_upazila, default_address, role, email_verified
-         FROM users WHERE id = $1 LIMIT 1`,
-        [session.userId]
-      );
+      const sql = getSql(env);
+      const resolvedId = await ensureSessionUserRow(sql, session);
+      const rows = resolvedId
+        ? await queryRows(
+            sql,
+            `SELECT id, email, name, avatar_url, phone, default_division, default_district, default_upazila, default_address, role, email_verified
+             FROM chair_angan_users WHERE id = $1 LIMIT 1`,
+            [resolvedId]
+          )
+        : [];
       if (rows[0]) {
         const u = rows[0];
         return jsonResponse({
@@ -1033,12 +917,12 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
       await ensureDatabaseSchema(env);
       const rows = await queryRows<{ id: string; role: 'customer' | 'admin' }>(
         getSql(env),
-        `INSERT INTO users (google_sub, email, name, avatar_url, role, email_verified, updated_at)
+        `INSERT INTO chair_angan_users (google_sub, email, name, avatar_url, role, email_verified, updated_at)
          VALUES ($1, $2, $3, $4, $5, true, NOW())
          ON CONFLICT (email) DO UPDATE
            SET google_sub = EXCLUDED.google_sub,
                name = EXCLUDED.name,
-               avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
+               avatar_url = COALESCE(EXCLUDED.avatar_url, chair_angan_users.avatar_url),
                role = EXCLUDED.role,
                email_verified = true,
                updated_at = NOW()
@@ -1056,7 +940,13 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
       avatarUrl,
       role: assignedRole,
     });
-    return redirectResponse(stateCheck.returnTo, [stateCheck.clearCookie, cookie]);
+    const hint = uiHintCookie({
+      name: displayName,
+      email: normalizedEmail,
+      avatarUrl,
+      role: assignedRole,
+    });
+    return redirectResponse(stateCheck.returnTo, [stateCheck.clearCookie, cookie, hint]);
   } catch (err) {
     console.error(
       `oauth callback failed at ${stage}:`,
@@ -1168,7 +1058,7 @@ async function handleAdminCmsPut(request: Request, env: Env): Promise<Response> 
     await ensureDatabaseSchema(env);
     await queryRows(
       getSql(env),
-      `INSERT INTO cms_documents (key, payload, updated_at)
+      `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
        VALUES ($1, $2::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
       ['public_catalog', JSON.stringify(safePayload)]
@@ -1178,6 +1068,39 @@ async function handleAdminCmsPut(request: Request, env: Env): Promise<Response> 
     if (err instanceof HttpError) throw err;
     return jsonResponse({ ok: false, error: 'Failed to persist CMS state.' }, 500);
   }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function ensureSessionUserRow(sql: Sql, session: SessionPayload): Promise<string | null> {
+  const emailLower = session.email.trim().toLowerCase();
+  if (!emailLower) return null;
+
+  if (UUID_RE.test(session.userId)) {
+    const existing = await queryRows<{ id: string }>(
+      sql,
+      'SELECT id FROM chair_angan_users WHERE id = $1 LIMIT 1',
+      [session.userId]
+    );
+    if (existing[0]?.id) return existing[0].id;
+  }
+
+  const upserted = await queryRows<{ id: string }>(
+    sql,
+    `INSERT INTO chair_angan_users (email, name, avatar_url, role, email_verified, updated_at)
+     VALUES ($1, $2, $3, $4, true, NOW())
+     ON CONFLICT (email) DO UPDATE
+       SET name = EXCLUDED.name,
+           updated_at = NOW()
+     RETURNING id`,
+    [
+      emailLower,
+      (session.name || emailLower.split('@')[0]).slice(0, 120),
+      session.avatarUrl || null,
+      session.role,
+    ]
+  );
+  return upserted[0]?.id || null;
 }
 
 async function handleCreateOrder(request: Request, env: Env): Promise<Response> {
@@ -1204,7 +1127,7 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
 
     const blockedCheck = await queryRows(
       sql,
-      'SELECT reason FROM blocked_phones WHERE phone = $1 LIMIT 1',
+      'SELECT reason FROM chair_angan_blocked_phones WHERE phone = $1 LIMIT 1',
       [data.phone]
     );
     if (blockedCheck.length > 0) {
@@ -1224,6 +1147,9 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
       return jsonResponse({ ok: false, error: 'Selected products are unavailable.' }, 400);
     }
 
+    // Guarantee a valid users.id row exists for this verified session (prevents FK failure after DB resets)
+    const resolvedUserId = await ensureSessionUserRow(sql, session);
+
     const deliveryFeeBdt = 0;
     const authoritativeTotalBdt = Math.max(
       0,
@@ -1234,7 +1160,7 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
 
     await queryRows(
       sql,
-      `INSERT INTO orders (
+      `INSERT INTO chair_angan_orders (
         id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
         items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
         payment_trx_id, status, risk_level, risk_reasons, created_at, updated_at
@@ -1245,8 +1171,8 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
       )`,
       [
         orderId,
-        session.userId,
-        session.email,
+        resolvedUserId,
+        session.email.trim().toLowerCase(),
         data.customerName,
         data.phone,
         data.division,
@@ -1271,24 +1197,26 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
       );
       await queryRows(
         sql,
-        `INSERT INTO cms_documents (key, payload, updated_at)
+        `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
          VALUES ($1, $2::jsonb, NOW())
          ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
         ['public_catalog', JSON.stringify({ ...catalog, coupons: updatedCoupons })]
       );
     }
 
-    await queryRows(
-      sql,
-      `UPDATE users
-       SET phone = $1, default_division = $2, default_district = $3, default_upazila = $4, default_address = $5, updated_at = NOW()
-       WHERE id = $6`,
-      [data.phone, data.division, data.district, data.upazila, data.address, session.userId]
-    );
+    if (resolvedUserId) {
+      await queryRows(
+        sql,
+        `UPDATE chair_angan_users
+         SET phone = $1, default_division = $2, default_district = $3, default_upazila = $4, default_address = $5, updated_at = NOW()
+         WHERE id = $6`,
+        [data.phone, data.division, data.district, data.upazila, data.address, resolvedUserId]
+      );
+    }
 
     const createdOrder: Order = {
       id: orderId,
-      customerUserId: session.userId,
+      customerUserId: resolvedUserId || session.userId,
       customerEmail: session.email,
       customerName: data.customerName,
       phone: data.phone,
@@ -1312,11 +1240,15 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
     };
     return jsonResponse({ ok: true, order: createdOrder }, 201);
   } catch (err) {
+    console.error('order creation failed:', err instanceof Error ? err.message : String(err));
     const pgCode = (err as { code?: string })?.code;
     if (pgCode === '23505') {
       return jsonResponse({ ok: false, error: 'Duplicate transaction reference detected.' }, 409);
     }
-    return jsonResponse({ ok: false, error: 'Could not place order. Please try again.' }, 500);
+    return jsonResponse(
+      { ok: false, error: 'অর্ডার সম্পন্ন করা যায়নি। অনুগ্রহ করে তথ্য যাচাই করে আবার চেষ্টা করুন।' },
+      500
+    );
   }
 }
 
@@ -1325,17 +1257,58 @@ async function handleMyOrders(request: Request, env: Env): Promise<Response> {
   if (!isDatabaseConfigured(env)) return jsonResponse({ ok: true, orders: [] });
   try {
     await ensureDatabaseSchema(env);
+    const sql = getSql(env);
+    const resolvedUserId = await ensureSessionUserRow(sql, session);
     const rows = await queryRows(
-      getSql(env),
+      sql,
       `SELECT id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
               items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
               status, risk_level, risk_reasons, courier_partner, courier_tracking_id, created_at, updated_at
-       FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100`,
-      [session.userId]
+       FROM chair_angan_orders
+       WHERE ($1::uuid IS NOT NULL AND user_id = $1::uuid)
+          OR LOWER(customer_email) = LOWER($2)
+       ORDER BY created_at DESC LIMIT 100`,
+      [resolvedUserId, session.email.trim()]
     );
     return jsonResponse({ ok: true, orders: rows.map(mapOrderRow) });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to load orders.' }, 500);
+  }
+}
+
+async function handleTrackOrderPublic(request: Request, env: Env): Promise<Response> {
+  if (!isDatabaseConfigured(env)) return jsonResponse({ ok: true, order: null });
+  const url = new URL(request.url);
+  const rawId = (url.searchParams.get('id') || '').trim().toUpperCase();
+  const normPhone = normalizeBdPhone(url.searchParams.get('phone') || '');
+  if (!rawId || !BD_PHONE_REGEX.test(normPhone)) {
+    return jsonResponse({ ok: false, error: 'Invalid Order ID or mobile number.' }, 400);
+  }
+  try {
+    await ensureDatabaseSchema(env);
+    const rows = await queryRows(
+      getSql(env),
+      `SELECT id, status, courier_partner, courier_tracking_id, created_at, total_bdt
+       FROM chair_angan_orders
+       WHERE UPPER(id) = $1 AND phone = $2
+       LIMIT 1`,
+      [rawId, normPhone]
+    );
+    if (!rows[0]) return jsonResponse({ ok: true, order: null });
+    const r = rows[0];
+    return jsonResponse({
+      ok: true,
+      order: {
+        id: r.id,
+        status: r.status,
+        courier_partner: r.courier_partner || null,
+        courier_tracking_id: r.courier_tracking_id || null,
+        created_at: new Date(r.created_at as string).toISOString(),
+        total_bdt: Number(r.total_bdt),
+      },
+    });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Could not verify order status.' }, 500);
   }
 }
 
@@ -1355,13 +1328,17 @@ async function handleProfileUpdate(request: Request, env: Env): Promise<Response
   try {
     await ensureDatabaseSchema(env);
     const d = parsed.data;
-    await queryRows(
-      getSql(env),
-      `UPDATE users
-       SET name = $1, phone = $2, default_division = $3, default_district = $4, default_upazila = $5, default_address = $6, updated_at = NOW()
-       WHERE id = $7`,
-      [d.name, d.phone, d.division, d.district, d.upazila, d.address, session.userId]
-    );
+    const sql = getSql(env);
+    const resolvedId = await ensureSessionUserRow(sql, session);
+    if (resolvedId) {
+      await queryRows(
+        sql,
+        `UPDATE chair_angan_users
+         SET name = $1, phone = $2, default_division = $3, default_district = $4, default_upazila = $5, default_address = $6, updated_at = NOW()
+         WHERE id = $7`,
+        [d.name, d.phone, d.division, d.district, d.upazila, d.address, resolvedId]
+      );
+    }
     return jsonResponse({ ok: true });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to update profile.' }, 500);
@@ -1384,13 +1361,16 @@ async function handleContact(request: Request, env: Env): Promise<Response> {
   try {
     await ensureDatabaseSchema(env);
     const id = `msg-${Date.now()}-${randomInt(100, 999)}`;
+    const sql = getSql(env);
+    const resolvedId =
+      session && session.userId !== 'env-admin' ? await ensureSessionUserRow(sql, session) : null;
     await queryRows(
-      getSql(env),
-      `INSERT INTO contact_messages (id, user_id, name, phone, email, message, is_read, created_at)
+      sql,
+      `INSERT INTO chair_angan_contact_messages (id, user_id, name, phone, email, message, is_read, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, false, NOW())`,
       [
         id,
-        session && session.userId !== 'env-admin' ? session.userId : null,
+        resolvedId,
         parsed.data.name,
         parsed.data.phone,
         parsed.data.email,
@@ -1412,9 +1392,9 @@ async function handleAdminBootstrap(request: Request, env: Env): Promise<Respons
     await ensureDatabaseSchema(env);
     const sql = getSql(env);
     const [ordersRes, blockedRes, msgRes] = await Promise.all([
-      queryRows(sql, 'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500'),
-      queryRows(sql, 'SELECT * FROM blocked_phones ORDER BY created_at DESC'),
-      queryRows(sql, 'SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200'),
+      queryRows(sql, 'SELECT * FROM chair_angan_orders ORDER BY created_at DESC LIMIT 500'),
+      queryRows(sql, 'SELECT * FROM chair_angan_blocked_phones ORDER BY created_at DESC'),
+      queryRows(sql, 'SELECT * FROM chair_angan_contact_messages ORDER BY created_at DESC LIMIT 200'),
     ]);
     return jsonResponse({
       ok: true,
@@ -1451,10 +1431,11 @@ async function handleOrderStatus(
   if (!parsed.success) return jsonResponse({ ok: false, error: 'Invalid status.' }, 400);
   try {
     await ensureDatabaseSchema(env);
-    await queryRows(getSql(env), 'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2', [
-      parsed.data.status,
-      orderId,
-    ]);
+    await queryRows(
+      getSql(env),
+      'UPDATE chair_angan_orders SET status = $1, updated_at = NOW() WHERE id = $2',
+      [parsed.data.status, orderId]
+    );
     return jsonResponse({ ok: true });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to update order status.' }, 500);
@@ -1591,7 +1572,9 @@ async function handleBookCourier(
   try {
     await ensureDatabaseSchema(env);
     const sql = getSql(env);
-    const rows = await queryRows(sql, 'SELECT * FROM orders WHERE id = $1 LIMIT 1', [orderId]);
+    const rows = await queryRows(sql, 'SELECT * FROM chair_angan_orders WHERE id = $1 LIMIT 1', [
+      orderId,
+    ]);
     if (!rows[0]) return jsonResponse({ ok: false, error: 'Order not found.' }, 404);
 
     let trackingId = parsed.data.manualTrackingId || '';
@@ -1605,7 +1588,7 @@ async function handleBookCourier(
 
     await queryRows(
       sql,
-      `UPDATE orders
+      `UPDATE chair_angan_orders
        SET courier_partner = $1,
            courier_tracking_id = $2,
            status = CASE WHEN status IN ('Pending', 'Confirmed') THEN 'Shipped' ELSE status END,
@@ -1629,7 +1612,7 @@ async function handleBlockPhone(request: Request, env: Env): Promise<Response> {
     const id = `blk-${Date.now()}`;
     await queryRows(
       getSql(env),
-      `INSERT INTO blocked_phones (id, phone, reason, created_at)
+      `INSERT INTO chair_angan_blocked_phones (id, phone, reason, created_at)
        VALUES ($1, $2, $3, NOW())
        ON CONFLICT (phone) DO UPDATE SET reason = EXCLUDED.reason`,
       [id, parsed.data.phone, parsed.data.reason]
@@ -1644,7 +1627,7 @@ async function handleUnblockPhone(request: Request, env: Env, id: string): Promi
   await requireAdmin(request, env);
   try {
     await ensureDatabaseSchema(env);
-    await queryRows(getSql(env), 'DELETE FROM blocked_phones WHERE id = $1', [id]);
+    await queryRows(getSql(env), 'DELETE FROM chair_angan_blocked_phones WHERE id = $1', [id]);
     return jsonResponse({ ok: true });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to unblock phone number.' }, 500);
@@ -1655,7 +1638,11 @@ async function handleMessageRead(request: Request, env: Env, id: string): Promis
   await requireAdmin(request, env);
   try {
     await ensureDatabaseSchema(env);
-    await queryRows(getSql(env), 'UPDATE contact_messages SET is_read = true WHERE id = $1', [id]);
+    await queryRows(
+      getSql(env),
+      'UPDATE chair_angan_contact_messages SET is_read = true WHERE id = $1',
+      [id]
+    );
     return jsonResponse({ ok: true });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to update message.' }, 500);
@@ -1733,7 +1720,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     if (method === 'GET' && path === '/api/health') return await handleHealth(env);
     if (method === 'GET' && path === '/api/auth/me') return await handleAuthMe(request, env);
     if (method === 'POST' && path === '/api/auth/logout') {
-      return jsonResponse({ ok: true }, 200, {}, [clearSessionCookie()]);
+      return jsonResponse({ ok: true }, 200, {}, [clearSessionCookie(), clearUiHintCookie()]);
     }
     if (method === 'GET' && path === '/api/auth/google') {
       return authLimited() || await handleGoogleStart(request, env);
@@ -1756,6 +1743,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return await handleCreateOrder(request, env);
     }
     if (method === 'GET' && path === '/api/orders/my') return await handleMyOrders(request, env);
+    if (method === 'GET' && path === '/api/orders/track') {
+      if (!rateLimitOk(request, 'track', 5 * 60_000, 20)) {
+        return jsonResponse({ ok: false, error: 'Too many tracking requests.' }, 429);
+      }
+      return await handleTrackOrderPublic(request, env);
+    }
     if (method === 'PUT' && path === '/api/account/profile') {
       return await handleProfileUpdate(request, env);
     }

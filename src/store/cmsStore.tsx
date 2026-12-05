@@ -23,7 +23,84 @@ import { loadLocalCmsState, saveLocalCmsState, syncSettingsToSupabase } from '..
 
 const CART_STORAGE_KEY = 'chair_angan_cart_v1';
 const LAST_ORDER_TS_KEY = 'chair_angan_last_order_ts';
-const PREVIEW_CUSTOMER_PROFILE_KEY = 'chair_angan_preview_profile_v1';
+// Non-sensitive UI profile cache (name/email/address only — ZERO session tokens!)
+// Eliminates logged-out icon flicker on mobile/desktop refresh while HttpOnly cookie verifies on server.
+const UI_PROFILE_CACHE_KEY = 'chair_angan_ui_profile_v1';
+const OAUTH_READY_CACHE_KEY = 'chair_angan_oauth_ready_v1';
+const UI_HINT_COOKIE_NAME = 'chair_angan_ui_hint';
+const IS_HOSTED_PRODUCTION = import.meta.env.PROD && !__ENABLE_DEMO_MODE__;
+
+function readUiHintCookie(): Partial<CustomerAccount> | null {
+  if (typeof document === 'undefined') return null;
+  for (const part of document.cookie.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key !== UI_HINT_COOKIE_NAME) continue;
+    try {
+      const decoded = decodeURIComponent(part.slice(idx + 1).trim());
+      const parsed = JSON.parse(decoded) as {
+        name?: string;
+        email?: string;
+        avatarUrl?: string;
+        role?: 'customer' | 'admin';
+      };
+      if (parsed && parsed.email && parsed.name) {
+        return {
+          id: `hint-${parsed.email}`,
+          name: parsed.name,
+          email: parsed.email,
+          avatarUrl: parsed.avatarUrl,
+          role: parsed.role || 'customer',
+          isGoogleVerified: true,
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function clearClientUiHintCookie(): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${UI_HINT_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
+function loadInitialCustomerProfile(): CustomerAccount | null {
+  try {
+    const raw = window.localStorage.getItem(UI_PROFILE_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CustomerAccount;
+      if (parsed && parsed.email && parsed.name) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  const hint = readUiHintCookie();
+  if (hint && hint.email && hint.name) {
+    const hydrated: CustomerAccount = {
+      id: hint.id || `hint-${hint.email}`,
+      name: hint.name,
+      email: hint.email,
+      avatarUrl: hint.avatarUrl,
+      phone: '',
+      division: 'Dhaka',
+      district: 'Dhaka',
+      upazila: 'Jatrabari',
+      address: '',
+      role: hint.role || 'customer',
+      isGoogleVerified: true,
+    };
+    try {
+      window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(hydrated));
+    } catch {
+      // ignore
+    }
+    return hydrated;
+  }
+  return null;
+}
 
 export interface ToastItem {
   id: string;
@@ -77,6 +154,7 @@ interface CmsContextValue {
   customerOrders: Order[];
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
+  triggerGoogleSignIn: (returnPath?: string) => void;
   signInWithGooglePreview: (name: string, email: string) => void;
   updateCustomerProfile: (patch: {
     name: string;
@@ -183,26 +261,26 @@ function createEventUuid(): string {
 
 export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CmsState>(() => loadLocalCmsState(INITIAL_CMS_STATE));
-  const [backendStatus, setBackendStatus] = useState<BackendStatus>({
-    checked: false,
-    backendActive: false,
-    dbConfigured: false,
-    googleOAuthConfigured: false,
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>(() => {
+    let cachedOAuth = IS_HOSTED_PRODUCTION;
+    try {
+      if (window.localStorage.getItem(OAUTH_READY_CACHE_KEY) === '1') {
+        cachedOAuth = true;
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      checked: false,
+      backendActive: cachedOAuth,
+      dbConfigured: cachedOAuth,
+      googleOAuthConfigured: cachedOAuth,
+    };
   });
 
-  const [customerUser, setCustomerUser] = useState<CustomerAccount | null>(() => {
-    // Only load non-sensitive preview display profile if preview demo flag is explicitly enabled
-    if (import.meta.env.PROD && !__ENABLE_DEMO_MODE__) {
-      return null;
-    }
-    try {
-      const raw = window.localStorage.getItem(PREVIEW_CUSTOMER_PROFILE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as CustomerAccount;
-    } catch {
-      return null;
-    }
-  });
+  const [customerUser, setCustomerUser] = useState<CustomerAccount | null>(() =>
+    loadInitialCustomerProfile()
+  );
   const [remoteMyOrders, setRemoteMyOrders] = useState<Order[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
@@ -238,14 +316,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Probe Node/Neon backend health & HttpOnly session on boot
+  // Probe backend health, catalog, & HttpOnly session in ONE parallel roundtrip on boot
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/health', { credentials: 'same-origin' });
-        if (!res.ok) throw new Error('No API');
-        const health = (await res.json()) as {
+        const [healthRes, pubRes, meRes] = await Promise.all([
+          fetch('/api/health', { credentials: 'same-origin' }),
+          fetch('/api/cms/public', { credentials: 'same-origin' }),
+          fetch('/api/auth/me', { credentials: 'same-origin' }),
+        ]);
+
+        if (!healthRes.ok) throw new Error('No API');
+        const health = (await healthRes.json()) as {
           ok?: boolean;
           backend?: boolean;
           dbConfigured?: boolean;
@@ -254,23 +337,29 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         if (!health.ok || !health.backend) throw new Error('Not backend');
         if (cancelled) return;
 
+        const oauthReady = Boolean(health.googleOAuthConfigured);
+        try {
+          if (oauthReady) window.localStorage.setItem(OAUTH_READY_CACHE_KEY, '1');
+          else window.localStorage.removeItem(OAUTH_READY_CACHE_KEY);
+        } catch {
+          // ignore
+        }
+
         setBackendStatus({
           checked: true,
           backendActive: true,
           dbConfigured: Boolean(health.dbConfigured),
-          googleOAuthConfigured: Boolean(health.googleOAuthConfigured),
+          googleOAuthConfigured: oauthReady,
         });
-
-        // Load public catalog + current verified HttpOnly cookie session
-        const [pubRes, meRes] = await Promise.all([
-          fetch('/api/cms/public', { credentials: 'same-origin' }),
-          fetch('/api/auth/me', { credentials: 'same-origin' }),
-        ]);
 
         if (pubRes.ok) {
           const pubJson = (await pubRes.json()) as { ok?: boolean; catalog?: Partial<CmsState> };
           if (pubJson.ok && pubJson.catalog && !cancelled) {
-            setState((prev) => ({ ...prev, ...pubJson.catalog }));
+            setState((prev) => {
+              const merged = { ...prev, ...pubJson.catalog };
+              saveLocalCmsState(merged);
+              return merged;
+            });
           }
         }
 
@@ -278,11 +367,22 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           const meJson = (await meRes.json()) as { ok?: boolean; user?: CustomerAccount | null };
           if (!cancelled && meJson.user) {
             setCustomerUser(meJson.user);
+            try {
+              window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(meJson.user));
+            } catch {
+              // ignore
+            }
             if (meJson.user.role === 'admin') {
               setAdminToken('cookie-session');
             }
           } else if (!cancelled) {
             setCustomerUser(null);
+            clearClientUiHintCookie();
+            try {
+              window.localStorage.removeItem(UI_PROFILE_CACHE_KEY);
+            } catch {
+              // ignore
+            }
           }
         }
       } catch {
@@ -416,6 +516,21 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     pushToast('CMS restored to default CHAIR ANGAN seed data.', 'info');
   }, [pushToast, syncCatalogToBackend]);
 
+  const triggerGoogleSignIn = useCallback(
+    (returnPath?: string) => {
+      const target =
+        returnPath && returnPath.startsWith('/')
+          ? returnPath
+          : window.location.pathname || '/';
+      if (backendStatus.backendActive && backendStatus.googleOAuthConfigured) {
+        window.location.href = `/api/auth/google?returnTo=${encodeURIComponent(target)}`;
+        return;
+      }
+      setIsAuthModalOpen(true);
+    },
+    [backendStatus.backendActive, backendStatus.googleOAuthConfigured]
+  );
+
   const signInWithGooglePreview = useCallback(
     (name: string, email: string) => {
       const profile: CustomerAccount = {
@@ -432,11 +547,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       };
       setCustomerUser(profile);
       try {
-        window.localStorage.setItem(PREVIEW_CUSTOMER_PROFILE_KEY, JSON.stringify(profile));
+        window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(profile));
       } catch {
         // ignore
       }
-      pushToast(`Signed in with Google as ${profile.name}`, 'success');
+      pushToast(`Signed in as ${profile.name}`, 'success');
     },
     [customerUser, pushToast]
   );
@@ -453,21 +568,20 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       if (!customerUser) return;
       const updated: CustomerAccount = { ...customerUser, ...patch };
       setCustomerUser(updated);
-      if (backendStatus.backendActive && backendStatus.dbConfigured) {
+      try {
+        window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      if ((backendStatus.backendActive && backendStatus.dbConfigured) || IS_HOSTED_PRODUCTION) {
         await fetch('/api/account/profile', {
           method: 'PUT',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
         });
-      } else {
-        try {
-          window.localStorage.setItem(PREVIEW_CUSTOMER_PROFILE_KEY, JSON.stringify(updated));
-        } catch {
-          // ignore
-        }
       }
-      pushToast('Delivery profile updated', 'success');
+      pushToast('ঠিকানা সেভ করা হয়েছে', 'success');
     },
     [backendStatus.backendActive, backendStatus.dbConfigured, customerUser, pushToast]
   );
@@ -475,8 +589,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const signOutCustomer = useCallback(async () => {
     setCustomerUser(null);
     setRemoteMyOrders([]);
+    clearClientUiHintCookie();
     try {
-      window.localStorage.removeItem(PREVIEW_CUSTOMER_PROFILE_KEY);
+      window.localStorage.removeItem(UI_PROFILE_CACHE_KEY);
     } catch {
       // ignore
     }
@@ -487,7 +602,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         // ignore
       }
     }
-    pushToast('Signed out of your account', 'info');
+    pushToast('সাইন আউট সম্পন্ন হয়েছে', 'info');
   }, [backendStatus.backendActive, pushToast]);
 
   const setAdminSession = useCallback(
@@ -684,7 +799,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      if (backendStatus.backendActive && backendStatus.dbConfigured) {
+      if ((backendStatus.backendActive && backendStatus.dbConfigured) || IS_HOSTED_PRODUCTION) {
         try {
           const res = await fetch('/api/orders', {
             method: 'POST',
@@ -702,7 +817,31 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           });
           const data = (await res.json()) as { ok?: boolean; order?: Order; error?: string };
           if (!res.ok || !data.ok || !data.order) {
+            if (res.status === 401) {
+              setCustomerUser(null);
+              clearClientUiHintCookie();
+              try {
+                window.localStorage.removeItem(UI_PROFILE_CACHE_KEY);
+              } catch {
+                // ignore
+              }
+            }
             return { ok: false, error: data.error || 'অর্ডার সম্পন্ন করা যায়নি।' };
+          }
+          const updatedCustomer: CustomerAccount = {
+            ...customerUser,
+            name: input.customerName.trim(),
+            phone: data.order.phone,
+            division: input.division,
+            district: input.district,
+            upazila: input.upazila,
+            address: input.address.trim(),
+          };
+          setCustomerUser(updatedCustomer);
+          try {
+            window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(updatedCustomer));
+          } catch {
+            // ignore
           }
           setRemoteMyOrders((prev) => [data.order!, ...prev]);
           setState((prev) => ({ ...prev, orders: [data.order!, ...prev.orders] }));
@@ -787,7 +926,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       };
       setCustomerUser(updatedCustomer);
       try {
-        window.localStorage.setItem(PREVIEW_CUSTOMER_PROFILE_KEY, JSON.stringify(updatedCustomer));
+        window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(updatedCustomer));
       } catch {
         // ignore
       }
@@ -824,7 +963,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   const submitContactMessage = useCallback(
     (msg: { name: string; phone: string; email: string; message: string }) => {
-      if (backendStatus.backendActive && backendStatus.dbConfigured) {
+      if ((backendStatus.backendActive && backendStatus.dbConfigured) || IS_HOSTED_PRODUCTION) {
         void fetch('/api/contact', {
           method: 'POST',
           credentials: 'same-origin',
@@ -1110,6 +1249,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     customerOrders,
     isAuthModalOpen,
     setIsAuthModalOpen,
+    triggerGoogleSignIn,
     signInWithGooglePreview,
     updateCustomerProfile,
     signOutCustomer,

@@ -181,7 +181,7 @@ async function loadPublicCatalogFromDb(): Promise<Omit<
   }
   await ensureDatabaseSchema();
   const { rows } = await getDbPool().query<{ payload: Partial<CmsState> }>(
-    'SELECT payload FROM cms_documents WHERE key = $1 LIMIT 1',
+    'SELECT payload FROM chair_angan_cms_documents WHERE key = $1 LIMIT 1',
     ['public_catalog']
   );
   const stored = rows[0]?.payload || {};
@@ -242,7 +242,7 @@ app.get('/api/auth/me', async (req, res) => {
       await ensureDatabaseSchema();
       const { rows } = await getDbPool().query(
         `SELECT id, email, name, avatar_url, phone, default_division, default_district, default_upazila, default_address, role, email_verified
-         FROM users WHERE id = $1 LIMIT 1`,
+         FROM chair_angan_users WHERE id = $1 LIMIT 1`,
         [session.userId]
       );
       if (rows[0]) {
@@ -389,12 +389,13 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
     if (isDatabaseConfigured()) {
       await ensureDatabaseSchema();
       const { rows } = await getDbPool().query<{ id: string; role: 'customer' | 'admin' }>(
-        `INSERT INTO users (google_sub, email, name, avatar_url, role, email_verified, updated_at)
+        `INSERT INTO chair_angan_users (google_sub, email, name, avatar_url, role, email_verified, updated_at)
          VALUES ($1, $2, $3, $4, $5, true, NOW())
          ON CONFLICT (email) DO UPDATE
            SET google_sub = EXCLUDED.google_sub,
                name = EXCLUDED.name,
-               avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
+               avatar_url = COALESCE(EXCLUDED.avatar_url, chair_angan_users.avatar_url),
+               role = EXCLUDED.role,
                email_verified = true,
                updated_at = NOW()
          RETURNING id, role`,
@@ -531,7 +532,7 @@ app.put('/api/admin/cms', async (req, res) => {
 
     await ensureDatabaseSchema();
     await getDbPool().query(
-      `INSERT INTO cms_documents (key, payload, updated_at)
+      `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
        VALUES ($1, $2::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
       ['public_catalog', JSON.stringify(safePayload)]
@@ -575,7 +576,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
 
     // Check blocked phone numbers strictly on the server
     const blockedCheck = await db.query(
-      'SELECT reason FROM blocked_phones WHERE phone = $1 LIMIT 1',
+      'SELECT reason FROM chair_angan_blocked_phones WHERE phone = $1 LIMIT 1',
       [data.phone]
     );
     if (blockedCheck.rows.length > 0) {
@@ -607,7 +608,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
     const nowIso = new Date().toISOString();
 
     await db.query(
-      `INSERT INTO orders (
+      `INSERT INTO chair_angan_orders (
         id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
         items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
         payment_trx_id, status, risk_level, risk_reasons, created_at, updated_at
@@ -644,7 +645,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
         c.id === totals.appliedCoupon!.id ? { ...c, usedCount: c.usedCount + 1 } : c
       );
       await db.query(
-        `INSERT INTO cms_documents (key, payload, updated_at)
+        `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
          VALUES ($1, $2::jsonb, NOW())
          ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
         ['public_catalog', JSON.stringify({ ...catalog, coupons: updatedCoupons })]
@@ -653,7 +654,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
 
     // Save customer's default shipping details for convenience on next order
     await db.query(
-      `UPDATE users
+      `UPDATE chair_angan_users
        SET phone = $1, default_division = $2, default_district = $3, default_upazila = $4, default_address = $5, updated_at = NOW()
        WHERE id = $6`,
       [data.phone, data.division, data.district, data.upazila, data.address, session.userId]
@@ -710,8 +711,10 @@ app.get('/api/orders/my', async (req, res) => {
       `SELECT id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
               items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
               status, risk_level, risk_reasons, courier_partner, courier_tracking_id, created_at, updated_at
-       FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100`,
-      [session.userId]
+       FROM chair_angan_orders
+       WHERE user_id = $1 OR LOWER(customer_email) = LOWER($2)
+       ORDER BY created_at DESC LIMIT 100`,
+      [session.userId, session.email]
     );
     const orders: Order[] = rows.map((r) => ({
       id: r.id,
@@ -763,7 +766,7 @@ app.put('/api/account/profile', async (req, res) => {
     await ensureDatabaseSchema();
     const d = parsed.data;
     await getDbPool().query(
-      `UPDATE users
+      `UPDATE chair_angan_users
        SET name = $1, phone = $2, default_division = $3, default_district = $4, default_upazila = $5, default_address = $6, updated_at = NOW()
        WHERE id = $7`,
       [d.name, d.phone, d.division, d.district, d.upazila, d.address, session.userId]
@@ -789,7 +792,7 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
     await ensureDatabaseSchema();
     const id = `msg-${Date.now()}-${crypto.randomInt(100, 999)}`;
     await getDbPool().query(
-      `INSERT INTO contact_messages (id, user_id, name, phone, email, message, is_read, created_at)
+      `INSERT INTO chair_angan_contact_messages (id, user_id, name, phone, email, message, is_read, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, false, NOW())`,
       [
         id,
@@ -821,9 +824,9 @@ app.get('/api/admin/bootstrap', async (req, res) => {
     await ensureDatabaseSchema();
     const db = getDbPool();
     const [ordersRes, blockedRes, msgRes] = await Promise.all([
-      db.query('SELECT * FROM orders ORDER BY created_at DESC LIMIT 500'),
-      db.query('SELECT * FROM blocked_phones ORDER BY created_at DESC'),
-      db.query('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200'),
+      db.query('SELECT * FROM chair_angan_orders ORDER BY created_at DESC LIMIT 500'),
+      db.query('SELECT * FROM chair_angan_blocked_phones ORDER BY created_at DESC'),
+      db.query('SELECT * FROM chair_angan_contact_messages ORDER BY created_at DESC LIMIT 200'),
     ]);
 
     res.json({
@@ -886,7 +889,7 @@ app.patch('/api/admin/orders/:id/status', async (req, res) => {
   try {
     await ensureDatabaseSchema();
     await getDbPool().query(
-      'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2',
+      'UPDATE chair_angan_orders SET status = $1, updated_at = NOW() WHERE id = $2',
       [parsed.data.status, req.params.id]
     );
     res.json({ ok: true });
@@ -1039,7 +1042,7 @@ app.post('/api/admin/orders/:id/book-courier', async (req, res) => {
   try {
     await ensureDatabaseSchema();
     const db = getDbPool();
-    const { rows } = await db.query('SELECT * FROM orders WHERE id = $1 LIMIT 1', [req.params.id]);
+    const { rows } = await db.query('SELECT * FROM chair_angan_orders WHERE id = $1 LIMIT 1', [req.params.id]);
     if (!rows[0]) {
       res.status(404).json({ ok: false, error: 'Order not found.' });
       return;
@@ -1056,7 +1059,7 @@ app.post('/api/admin/orders/:id/book-courier', async (req, res) => {
     }
 
     await db.query(
-      `UPDATE orders
+      `UPDATE chair_angan_orders
        SET courier_partner = $1,
            courier_tracking_id = $2,
            status = CASE WHEN status IN ('Pending', 'Confirmed') THEN 'Shipped' ELSE status END,
@@ -1083,7 +1086,7 @@ app.post('/api/admin/blocked-phones', async (req, res) => {
     await ensureDatabaseSchema();
     const id = `blk-${Date.now()}`;
     await getDbPool().query(
-      `INSERT INTO blocked_phones (id, phone, reason, created_at)
+      `INSERT INTO chair_angan_blocked_phones (id, phone, reason, created_at)
        VALUES ($1, $2, $3, NOW())
        ON CONFLICT (phone) DO UPDATE SET reason = EXCLUDED.reason`,
       [id, parsed.data.phone, parsed.data.reason]
@@ -1099,7 +1102,7 @@ app.delete('/api/admin/blocked-phones/:id', async (req, res) => {
   if (!admin) return;
   try {
     await ensureDatabaseSchema();
-    await getDbPool().query('DELETE FROM blocked_phones WHERE id = $1', [req.params.id]);
+    await getDbPool().query('DELETE FROM chair_angan_blocked_phones WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
   } catch {
     res.status(500).json({ ok: false, error: 'Failed to unblock phone number.' });
@@ -1111,7 +1114,7 @@ app.patch('/api/admin/messages/:id/read', async (req, res) => {
   if (!admin) return;
   try {
     await ensureDatabaseSchema();
-    await getDbPool().query('UPDATE contact_messages SET is_read = true WHERE id = $1', [
+    await getDbPool().query('UPDATE chair_angan_contact_messages SET is_read = true WHERE id = $1', [
       req.params.id,
     ]);
     res.json({ ok: true });

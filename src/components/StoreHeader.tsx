@@ -12,7 +12,7 @@ export function StoreHeader() {
     setIsCartOpen,
     trackEvent,
     customerUser,
-    setIsAuthModalOpen,
+    triggerGoogleSignIn,
   } = useCms();
   const { pathname, navigate } = useRouter();
   const isHome = pathname === '/';
@@ -245,8 +245,8 @@ export function StoreHeader() {
             ) : (
               <button
                 type="button"
-                onClick={() => setIsAuthModalOpen(true)}
-                aria-label="Sign in with Google"
+                onClick={() => triggerGoogleSignIn(pathname)}
+                aria-label="Sign in"
                 title="Sign in"
                 className={`p-2 rounded-full transition-colors cursor-pointer ${
                   isTransparent ? 'hover:bg-white/15' : 'hover:bg-[#111111]/5'
@@ -307,8 +307,8 @@ export function StoreHeader() {
             ) : (
               <button
                 type="button"
-                onClick={() => setIsAuthModalOpen(true)}
-                aria-label="Sign in with Google"
+                onClick={() => triggerGoogleSignIn(pathname)}
+                aria-label="Sign in"
                 className="p-2 rounded-lg"
               >
                 <User className="w-5 h-5" />

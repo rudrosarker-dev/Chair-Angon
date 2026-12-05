@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Lock, ShieldCheck, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
 import { useOverlayBehavior } from '../utils/useOverlayBehavior';
@@ -97,15 +97,11 @@ export function GoogleAuthModal() {
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold mb-2">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Verified Buyer Protection</span>
-            </span>
-            <h2 id="google-auth-title" className="text-xl font-semibold text-[#111111]">
-              Sign in to {state.settings.brandName}
+            <h2 id="google-auth-title" className="text-lg sm:text-xl font-semibold text-[#111111]">
+              {state.settings.brandName}-এ সাইন ইন করুন
             </h2>
             <p className="text-xs text-[#555B66] mt-1 leading-relaxed">
-              নিরাপদ অর্ডার, ফ্রি হোম ডেলিভারি ও অর্ডার ট্র্যাকিংয়ের জন্য Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
+              অর্ডার ও ডেলিভারি আপডেট পেতে আপনার Google অ্যাকাউন্ট ব্যবহার করুন।
             </p>
           </div>
           <button
@@ -187,11 +183,6 @@ export function GoogleAuthModal() {
             <span>Continue with Google</span>
           </button>
         )}
-
-        <div className="pt-3 border-t border-[#E5E7EB] flex items-center justify-center gap-2 text-[11px] text-[#555B66]">
-          <Lock className="w-3.5 h-3.5 text-emerald-700" />
-          <span>OAuth 2.0 Verified · Zero Password Exposure</span>
-        </div>
       </div>
     </div>
   );

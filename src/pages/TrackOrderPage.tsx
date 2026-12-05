@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Lock, Package, Phone, Search, Truck } from 'lucide-react';
+import { CheckCircle2, Package, Phone, Search, Truck } from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
 import { useRouter } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
@@ -14,7 +14,7 @@ import {
 const STATUS_STEPS = ['Pending', 'Confirmed', 'Packed', 'Shipped', 'Delivered'] as const;
 
 export function TrackOrderPage() {
-  const { state } = useCms();
+  const { state, backendStatus } = useCms();
   const { search } = useRouter();
   const params = new URLSearchParams(search);
   const initialId = params.get('id') || '';
@@ -44,6 +44,25 @@ export function TrackOrderPage() {
     setSearched(true);
 
     try {
+      if (backendStatus.backendActive || (import.meta.env.PROD && !__ENABLE_DEMO_MODE__)) {
+        const res = await fetch(
+          `/api/orders/track?id=${encodeURIComponent(trimmedId)}&phone=${encodeURIComponent(normPhone)}`,
+          { credentials: 'same-origin' }
+        );
+        const json = (await res.json()) as {
+          ok?: boolean;
+          order?: PublicOrderTrackingRow | null;
+          error?: string;
+        };
+        if (!res.ok || !json.ok) {
+          setErrorMsg(json.error || 'অর্ডার তথ্য যাচাই করা যায়নি।');
+          setTrackedOrder(null);
+        } else {
+          setTrackedOrder(json.order ?? null);
+        }
+        return;
+      }
+
       if (isSupabaseConfigured()) {
         const res = await supabaseTrackOrderPublic(trimmedId, normPhone);
         if (!res.ok) {
@@ -133,17 +152,13 @@ export function TrackOrderPage() {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <p className="text-[11px] text-[#555B66] inline-flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[#E05A2B] shrink-0" />
-              <span>Dual-verified tracking — protects customer name &amp; delivery address.</span>
-            </p>
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={loading}
-              className="px-6 py-2.5 bg-[#111111] text-white text-sm font-semibold rounded-xl hover:bg-[#E05A2B] transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              className="w-full sm:w-auto px-6 py-2.5 bg-[#111111] text-white text-sm font-semibold rounded-xl hover:bg-[#E05A2B] transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Checking...' : 'Track Status'}
+              {loading ? 'যাচাই হচ্ছে...' : 'স্ট্যাটাস দেখুন'}
             </button>
           </div>
         </form>
