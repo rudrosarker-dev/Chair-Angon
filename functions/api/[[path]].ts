@@ -795,6 +795,7 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
   const clientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim();
   const redirectUri = `${getAppOrigin(request, env)}/api/auth/google/callback`;
 
+  let stage = 'token_exchange';
   try {
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -815,6 +816,7 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
       return redirectResponse('/?auth_error=missing_access_token', [stateCheck.clearCookie]);
     }
 
+    stage = 'userinfo';
     const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
@@ -843,6 +845,7 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
     const avatarUrl =
       profile.picture && profile.picture.startsWith('https://') ? profile.picture : undefined;
 
+    stage = 'user_upsert';
     if (isDatabaseConfigured(env)) {
       await ensureDatabaseSchema(env);
       const rows = await queryRows<{ id: string; role: 'customer' | 'admin' }>(
@@ -862,6 +865,7 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
       if (rows[0]) userId = rows[0].id;
     }
 
+    stage = 'session_cookie';
     const cookie = await sessionCookie(env, {
       userId,
       email: normalizedEmail,
@@ -870,7 +874,11 @@ async function handleGoogleCallback(request: Request, env: Env): Promise<Respons
       role: assignedRole,
     });
     return redirectResponse(stateCheck.returnTo, [stateCheck.clearCookie, cookie]);
-  } catch {
+  } catch (err) {
+    console.error(
+      `oauth callback failed at ${stage}:`,
+      err instanceof Error ? err.message : String(err)
+    );
     return redirectResponse('/?auth_error=oauth_unexpected_error', [stateCheck.clearCookie]);
   }
 }
