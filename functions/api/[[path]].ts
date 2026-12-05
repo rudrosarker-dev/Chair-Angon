@@ -531,13 +531,57 @@ const SCHEMA_STATEMENTS = [
 
 let schemaPromise: Promise<void> | null = null;
 
+// Columns the API relies on, per table. Used for a one-query fast path so a
+// healthy database skips all DDL (running dozens of ALTERs per isolate over
+// the HTTP driver is slow and lock-prone).
+const EXPECTED_COLUMNS: Record<string, string[]> = {
+  users: [
+    'id', 'google_sub', 'email', 'name', 'avatar_url', 'phone',
+    'default_division', 'default_district', 'default_upazila',
+    'default_address', 'role', 'email_verified', 'created_at', 'updated_at',
+  ],
+  cms_documents: ['key', 'payload', 'updated_at'],
+  orders: [
+    'id', 'user_id', 'customer_email', 'customer_name', 'phone', 'division',
+    'district', 'upazila', 'address', 'note', 'items', 'subtotal_bdt',
+    'discount_bdt', 'delivery_fee_bdt', 'total_bdt', 'coupon_code',
+    'payment_method', 'payment_trx_id', 'status', 'risk_level',
+    'risk_reasons', 'courier_partner', 'courier_tracking_id',
+    'created_at', 'updated_at',
+  ],
+  blocked_phones: ['id', 'phone', 'reason', 'created_at'],
+  contact_messages: [
+    'id', 'user_id', 'name', 'phone', 'email', 'message', 'is_read',
+    'created_at',
+  ],
+};
+
 async function ensureDatabaseSchema(env: Env): Promise<void> {
   if (!isDatabaseConfigured(env)) return;
   if (!schemaPromise) {
     const sql = getSql(env);
     schemaPromise = (async () => {
-      // Best-effort: the schema may already exist (created via the Neon SQL
-      // editor), and some DDL (e.g. CREATE EXTENSION) can be rejected over
+      try {
+        const rows = await queryRows<{ table_name: string; column_name: string }>(
+          sql,
+          `SELECT table_name, column_name FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name IN ('users', 'cms_documents', 'orders', 'blocked_phones', 'contact_messages')`,
+          []
+        );
+        const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
+        const complete = Object.entries(EXPECTED_COLUMNS).every(([table, columns]) =>
+          columns.every((column) => present.has(`${table}.${column}`))
+        );
+        if (complete) return;
+        console.error('schema incomplete, running self-heal DDL');
+      } catch (err) {
+        console.error(
+          'schema check failed:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+      // Best-effort: some DDL (e.g. CREATE EXTENSION) can be rejected over
       // the pooled endpoint. A failed statement must not break reads — the
       // real query afterwards is the authority on whether tables exist.
       for (const [index, statement] of SCHEMA_STATEMENTS.entries()) {
