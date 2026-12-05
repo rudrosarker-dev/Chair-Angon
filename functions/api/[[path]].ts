@@ -483,13 +483,21 @@ async function ensureDatabaseSchema(env: Env): Promise<void> {
   if (!schemaPromise) {
     const sql = getSql(env);
     schemaPromise = (async () => {
-      for (const statement of SCHEMA_STATEMENTS) {
-        await sql.query(statement, []);
+      // Best-effort: the schema may already exist (created via the Neon SQL
+      // editor), and some DDL (e.g. CREATE EXTENSION) can be rejected over
+      // the pooled endpoint. A failed statement must not break reads — the
+      // real query afterwards is the authority on whether tables exist.
+      for (const [index, statement] of SCHEMA_STATEMENTS.entries()) {
+        try {
+          await sql.query(statement, []);
+        } catch (err) {
+          console.error(
+            `schema statement ${index} failed:`,
+            err instanceof Error ? err.message : String(err)
+          );
+        }
       }
-    })().catch((err) => {
-      schemaPromise = null;
-      throw err;
-    });
+    })();
   }
   await schemaPromise;
 }
@@ -899,7 +907,8 @@ async function handleCmsPublic(env: Env): Promise<Response> {
   try {
     const publicCatalog = await loadPublicCatalog(env);
     return jsonResponse({ ok: true, catalog: publicCatalog });
-  } catch {
+  } catch (err) {
+    console.error('cms/public failed:', err instanceof Error ? err.message : String(err));
     return jsonResponse({ ok: false, error: 'Failed to load catalog.' }, 500);
   }
 }

@@ -4,3 +4,11 @@
 name = "chair-angon"
 compatibility_date = "2024-11-01"
 pages_build_output_dir = "dist"
+
+# Non-secret production variables. Cloudflare manages text vars through this
+# file (dashboard can only manage Secrets once wrangler.toml is present).
+[vars]
+ADMIN_EMAIL = "rudrosarker.dev@gmail.com"
+APP_URL = "https://chair-angon.pages.dev"
+ALLOWED_ORIGIN = "https://chair-angon.pages.dev"
+NODE_ENV = "production"
