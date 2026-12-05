@@ -531,29 +531,85 @@ const SCHEMA_STATEMENTS = [
 
 let schemaPromise: Promise<void> | null = null;
 
-// Columns the API relies on, per table. Used for a one-query fast path so a
-// healthy database skips all DDL (running dozens of ALTERs per isolate over
-// the HTTP driver is slow and lock-prone).
-const EXPECTED_COLUMNS: Record<string, string[]> = {
-  users: [
-    'id', 'google_sub', 'email', 'name', 'avatar_url', 'phone',
-    'default_division', 'default_district', 'default_upazila',
-    'default_address', 'role', 'email_verified', 'created_at', 'updated_at',
-  ],
-  cms_documents: ['key', 'payload', 'updated_at'],
-  orders: [
-    'id', 'user_id', 'customer_email', 'customer_name', 'phone', 'division',
-    'district', 'upazila', 'address', 'note', 'items', 'subtotal_bdt',
-    'discount_bdt', 'delivery_fee_bdt', 'total_bdt', 'coupon_code',
-    'payment_method', 'payment_trx_id', 'status', 'risk_level',
-    'risk_reasons', 'courier_partner', 'courier_tracking_id',
-    'created_at', 'updated_at',
-  ],
-  blocked_phones: ['id', 'phone', 'reason', 'created_at'],
-  contact_messages: [
-    'id', 'user_id', 'name', 'phone', 'email', 'message', 'is_read',
-    'created_at',
-  ],
+// Columns the API relies on, per table, with definitions for targeted
+// self-healing. A one-query check keeps a healthy database on a fast path;
+// only genuinely missing columns/indexes get DDL (running dozens of ALTERs
+// per isolate over the HTTP driver is slow and lock-prone).
+const COLUMN_DEFS: Record<string, Record<string, string>> = {
+  users: {
+    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
+    google_sub: 'TEXT',
+    email: 'TEXT',
+    name: 'TEXT',
+    avatar_url: 'TEXT',
+    phone: 'TEXT',
+    default_division: "TEXT DEFAULT 'Dhaka'",
+    default_district: "TEXT DEFAULT 'Dhaka'",
+    default_upazila: "TEXT DEFAULT 'Jatrabari'",
+    default_address: "TEXT DEFAULT ''",
+    role: "TEXT NOT NULL DEFAULT 'customer'",
+    email_verified: 'BOOLEAN NOT NULL DEFAULT false',
+    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+  },
+  cms_documents: {
+    key: 'TEXT PRIMARY KEY',
+    payload: 'JSONB',
+    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+  },
+  orders: {
+    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
+    user_id: 'UUID',
+    customer_email: 'TEXT',
+    customer_name: 'TEXT',
+    phone: 'TEXT',
+    division: 'TEXT',
+    district: 'TEXT',
+    upazila: 'TEXT',
+    address: 'TEXT',
+    note: "TEXT NOT NULL DEFAULT ''",
+    items: "JSONB NOT NULL DEFAULT '[]'::jsonb",
+    subtotal_bdt: 'INTEGER NOT NULL DEFAULT 0',
+    discount_bdt: 'INTEGER NOT NULL DEFAULT 0',
+    delivery_fee_bdt: 'INTEGER NOT NULL DEFAULT 0',
+    total_bdt: 'INTEGER NOT NULL DEFAULT 0',
+    coupon_code: 'TEXT',
+    payment_method: "TEXT NOT NULL DEFAULT 'COD'",
+    payment_trx_id: 'TEXT',
+    status: "TEXT NOT NULL DEFAULT 'Pending'",
+    risk_level: "TEXT NOT NULL DEFAULT 'Low'",
+    risk_reasons: "JSONB NOT NULL DEFAULT '[]'::jsonb",
+    courier_partner: 'TEXT',
+    courier_tracking_id: 'TEXT',
+    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+    updated_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+  },
+  blocked_phones: {
+    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
+    phone: 'TEXT',
+    reason: 'TEXT',
+    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+  },
+  contact_messages: {
+    id: 'UUID PRIMARY KEY DEFAULT gen_random_uuid()',
+    user_id: 'UUID',
+    name: 'TEXT',
+    phone: 'TEXT',
+    email: "TEXT NOT NULL DEFAULT ''",
+    message: 'TEXT',
+    is_read: 'BOOLEAN NOT NULL DEFAULT false',
+    created_at: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+  },
+};
+
+const UNIQUE_INDEXES: Record<string, string> = {
+  users_email_unique_idx: 'CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users(email)',
+  users_google_sub_unique_idx:
+    'CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique_idx ON users(google_sub)',
+  orders_payment_trx_unique_idx:
+    'CREATE UNIQUE INDEX IF NOT EXISTS orders_payment_trx_unique_idx ON orders(payment_trx_id)',
+  blocked_phones_phone_unique_idx:
+    'CREATE UNIQUE INDEX IF NOT EXISTS blocked_phones_phone_unique_idx ON blocked_phones(phone)',
 };
 
 async function ensureDatabaseSchema(env: Env): Promise<void> {
@@ -561,35 +617,65 @@ async function ensureDatabaseSchema(env: Env): Promise<void> {
   if (!schemaPromise) {
     const sql = getSql(env);
     schemaPromise = (async () => {
+      let missing: string[] = [];
+      let missingIndexes: string[] = [];
       try {
-        const rows = await queryRows<{ table_name: string; column_name: string }>(
+        const rows = await queryRows<{ kind: string; name: string }>(
           sql,
-          `SELECT table_name, column_name FROM information_schema.columns
-           WHERE table_schema = 'public'
-             AND table_name IN ('users', 'cms_documents', 'orders', 'blocked_phones', 'contact_messages')`,
+          `SELECT 'column' AS kind, table_name || '.' || column_name AS name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name IN ('users', 'cms_documents', 'orders', 'blocked_phones', 'contact_messages')
+           UNION ALL
+           SELECT 'index' AS kind, indexname AS name
+             FROM pg_indexes WHERE schemaname = 'public'`,
           []
         );
-        const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
-        const complete = Object.entries(EXPECTED_COLUMNS).every(([table, columns]) =>
-          columns.every((column) => present.has(`${table}.${column}`))
+        const presentColumns = new Set(
+          rows.filter((r) => r.kind === 'column').map((r) => r.name)
         );
-        if (complete) return;
-        console.error('schema incomplete, running self-heal DDL');
+        const presentIndexes = new Set(
+          rows.filter((r) => r.kind === 'index').map((r) => r.name)
+        );
+        for (const [table, columns] of Object.entries(COLUMN_DEFS)) {
+          for (const column of Object.keys(columns)) {
+            if (!presentColumns.has(`${table}.${column}`)) missing.push(`${table}.${column}`);
+          }
+        }
+        missingIndexes = Object.keys(UNIQUE_INDEXES).filter(
+          (name) => !presentIndexes.has(name)
+        );
+        if (missing.length === 0 && missingIndexes.length === 0) return;
+        console.error(
+          `schema incomplete, healing. missing columns: ${missing.join(', ') || 'none'}; missing indexes: ${missingIndexes.join(', ') || 'none'}`
+        );
       } catch (err) {
         console.error(
           'schema check failed:',
           err instanceof Error ? err.message : String(err)
         );
+        return;
       }
-      // Best-effort: some DDL (e.g. CREATE EXTENSION) can be rejected over
-      // the pooled endpoint. A failed statement must not break reads — the
-      // real query afterwards is the authority on whether tables exist.
-      for (const [index, statement] of SCHEMA_STATEMENTS.entries()) {
+      const statements: string[] = [];
+      const missingTables = new Set(missing.map((m) => m.split('.')[0]));
+      for (const statement of SCHEMA_STATEMENTS) {
+        const match = statement.match(/^CREATE TABLE IF NOT EXISTS (\w+)/);
+        if (match && missingTables.has(match[1])) statements.push(statement);
+      }
+      for (const item of missing) {
+        const [table, column] = item.split('.');
+        const definition = COLUMN_DEFS[table][column].replace(' PRIMARY KEY', '');
+        statements.push(
+          `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${definition}`
+        );
+      }
+      for (const name of missingIndexes) statements.push(UNIQUE_INDEXES[name]);
+      for (const statement of statements) {
         try {
           await sql.query(statement, []);
         } catch (err) {
           console.error(
-            `schema statement ${index} failed:`,
+            `schema heal failed (${statement.slice(0, 60)}...):`,
             err instanceof Error ? err.message : String(err)
           );
         }
