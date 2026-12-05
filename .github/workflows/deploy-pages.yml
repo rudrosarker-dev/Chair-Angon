@@ -1,5 +1,9 @@
 name: Deploy to GitHub Pages
 
+# The real site runs on Cloudflare Pages (chair-angon.pages.dev) with the
+# Neon-backed API. GitHub Pages can only serve static files, so it now
+# deploys a redirect page only — the old demo build had no backend and
+# showed a fake login modal.
 on:
   push:
     branches: ["main"]
@@ -18,24 +22,28 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Build for GitHub Pages
-        env:
-          GITHUB_PAGES: "true"
-          VITE_ENABLE_DEMO_ADMIN: "true"
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: npm run build
+      - name: Create redirect page
+        run: |
+          mkdir -p dist
+          cat > dist/index.html <<'HTML'
+          <!doctype html>
+          <html lang="bn">
+            <head>
+              <meta charset="utf-8" />
+              <title>CHAIR ANGAN</title>
+              <meta http-equiv="refresh" content="0; url=https://chair-angon.pages.dev/" />
+              <link rel="canonical" href="https://chair-angon.pages.dev/" />
+              <script>
+                var rest = location.pathname.replace(/^\/Chair-Angon/, '');
+                location.replace('https://chair-angon.pages.dev' + (rest || '/') + location.search + location.hash);
+              </script>
+            </head>
+            <body>
+              <p>CHAIR ANGAN এখন <a href="https://chair-angon.pages.dev/">chair-angon.pages.dev</a>-এ।</p>
+            </body>
+          </html>
+          HTML
+          cp dist/index.html dist/404.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
