@@ -9,6 +9,8 @@ interface SafeImageProps {
   fallbackTitle?: string;
   loading?: 'lazy' | 'eager';
   fetchPriority?: 'high' | 'low' | 'auto';
+  /** Set false for hero/banner images that must never flash blank. */
+  fade?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export function SafeImage({
   fallbackTitle,
   loading = 'lazy',
   fetchPriority,
+  fade = true,
 }: SafeImageProps) {
   const safeSrc = sanitizeSafeImageSrc(src);
   const [failed, setFailed] = useState(false);
@@ -65,7 +68,7 @@ export function SafeImage({
       referrerPolicy="no-referrer"
       onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={`${className} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+      className={fade ? `${className} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}` : className}
     />
   );
 }

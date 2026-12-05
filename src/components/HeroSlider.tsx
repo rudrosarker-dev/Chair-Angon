@@ -92,69 +92,74 @@ export function HeroSlider({
       onPointerCancel={handlePointerUp}
       className="relative w-full h-[70vh] min-h-[460px] lg:h-screen lg:min-h-[640px] max-h-[960px] overflow-hidden select-none touch-pan-y cursor-grab active:cursor-grabbing warm-banner-shimmer"
     >
-      {/* Slides Track */}
-      <div
-        className={`flex h-full w-full ${
-          isDragging ? '' : 'transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]'
-        }`}
-        style={{
-          transform: `translate3d(calc(-${index * 100}% + ${dragOffset}px), 0, 0)`,
-        }}
-      >
-        {visibleSlides.map((slide, idx) => (
-          <div key={slide.id} className="relative w-full h-full shrink-0">
-            <SafeImage
-              src={slide.imageUrl}
-              alt={slide.eyebrow || `CHAIR ANGAN slide ${idx + 1}`}
-              loading={idx === 0 ? 'eager' : 'lazy'}
-              fetchPriority={idx === 0 ? 'high' : 'auto'}
-              className="w-full h-full object-cover pointer-events-none"
-            />
-            {/* Measured contrast scrim */}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/65 pointer-events-none" />
+      {/* Stacked slides with crossfade. A sliding track showed both
+          slides' text mid-transition and black frames while the next
+          lazy image loaded; crossfade + eager preload avoids both. */}
+      {visibleSlides.map((slide, idx) => (
+        <div
+          key={slide.id}
+          aria-hidden={idx !== index}
+          className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+            idx === index ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+          }`}
+          style={
+            isDragging && idx === index
+              ? { transform: `translate3d(${dragOffset * 0.25}px, 0, 0)` }
+              : undefined
+          }
+        >
+          <SafeImage
+            src={slide.imageUrl}
+            alt={slide.eyebrow || `CHAIR ANGAN slide ${idx + 1}`}
+            loading="eager"
+            fetchPriority={idx === 0 ? 'high' : 'auto'}
+            fade={false}
+            className="w-full h-full object-cover pointer-events-none"
+          />
+          {/* Measured contrast scrim */}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/65 pointer-events-none" />
 
-            {/* Centered Editorial Typography */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-white px-5 sm:px-8 pt-12">
-              <div className="max-w-2xl mx-auto space-y-3 sm:space-y-4">
-                {slide.eyebrow && (
-                  <p className="text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-white/85">
-                    {slide.eyebrow}
-                  </p>
-                )}
+          {/* Centered Editorial Typography */}
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-white px-5 sm:px-8 pt-12">
+            <div className="max-w-2xl mx-auto space-y-3 sm:space-y-4">
+              {slide.eyebrow && (
+                <p className="text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-white/85">
+                  {slide.eyebrow}
+                </p>
+              )}
 
-                {idx === 0 ? (
-                  <h1 className="text-[1.75rem] sm:text-4xl lg:text-[3.25rem] font-semibold leading-[1.2] tracking-tight">
-                    <RichTextView as="span" html={slide.titleHtml} />
-                  </h1>
-                ) : (
-                  <h2 className="text-[1.75rem] sm:text-4xl lg:text-[3.25rem] font-semibold leading-[1.2] tracking-tight">
-                    <RichTextView as="span" html={slide.titleHtml} />
-                  </h2>
-                )}
+              {idx === 0 ? (
+                <h1 className="text-[1.75rem] sm:text-4xl lg:text-[3.25rem] font-semibold leading-[1.2] tracking-tight">
+                  <RichTextView as="span" html={slide.titleHtml} />
+                </h1>
+              ) : (
+                <h2 className="text-[1.75rem] sm:text-4xl lg:text-[3.25rem] font-semibold leading-[1.2] tracking-tight">
+                  <RichTextView as="span" html={slide.titleHtml} />
+                </h2>
+              )}
 
-                <div className="flex items-center justify-center gap-3 py-1">
-                  <span className="h-px w-8 sm:w-12 bg-white/45" aria-hidden="true" />
-                  <p className="text-xs sm:text-sm lg:text-base text-white/90 font-normal max-w-lg leading-relaxed">
-                    <RichTextView as="span" html={slide.subtitleHtml} />
-                  </p>
-                  <span className="h-px w-8 sm:w-12 bg-white/45" aria-hidden="true" />
-                </div>
-
-                {slide.ctaLabel && (
-                  <div className="pt-2">
-                    <Link
-                      to={slide.ctaHref || '/shop'}
-                      className="inline-block text-xs sm:text-sm font-medium tracking-[0.12em] uppercase text-white border-b border-white/80 pb-1.5 hover:border-white hover:opacity-85 transition-opacity"
-                    >
-                      {slide.ctaLabel}
-                    </Link>
-                  </div>
-                )}
+              <div className="flex items-center justify-center gap-3 py-1">
+                <span className="h-px w-8 sm:w-12 bg-white/45" aria-hidden="true" />
+                <p className="text-xs sm:text-sm lg:text-base text-white/90 font-normal max-w-lg leading-relaxed">
+                  <RichTextView as="span" html={slide.subtitleHtml} />
+                </p>
+                <span className="h-px w-8 sm:w-12 bg-white/45" aria-hidden="true" />
               </div>
+
+              {slide.ctaLabel && (
+                <div className="pt-2">
+                  <Link
+                    to={slide.ctaHref || '/shop'}
+                    className="inline-block text-xs sm:text-sm font-medium tracking-[0.12em] uppercase text-white border-b border-white/80 pb-1.5 hover:border-white hover:opacity-85 transition-opacity"
+                  >
+                    {slide.ctaLabel}
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
 
       {/* Minimal Bottom-Center Pagination Dots ONLY (Zero Arrows) */}
       {count > 1 && (
