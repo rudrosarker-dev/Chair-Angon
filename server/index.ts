@@ -48,6 +48,11 @@ const orderLimiter = createRateLimiter({
   max: 8,
   message: 'Too many order submissions. Please wait a few minutes.',
 });
+const capiLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 30,
+  message: 'Too many events. Please slow down.',
+});
 const contactLimiter = createRateLimiter({
   windowMs: 10 * 60_000,
   max: 5,
@@ -689,6 +694,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       updatedAt: nowIso,
     };
 
+    sendServerPurchaseEvent(req, orderId, authoritativeTotalBdt);
     res.status(201).json({ ok: true, order: createdOrder });
   } catch (err: unknown) {
     const pgCode = (err as { code?: string })?.code;
@@ -1257,7 +1263,52 @@ app.patch('/api/admin/messages/:id/read', async (req, res) => {
 // =========================================================================
 // 7. META CONVERSIONS API SERVER PROXY (Zero Browser Token Exposure)
 // =========================================================================
-app.post('/api/events/capi', async (req, res) => {
+// Purchase events are sent ONLY server-side after a real order is created
+// (sendServerPurchaseEvent below). The public endpoint accepts just
+// non-Purchase funnel events, so nobody can forge Purchase conversions.
+async function sendCapiEvent(event: {
+  eventName: string;
+  eventId: string;
+  pageUrl: string;
+  valueBdt: number;
+  userAgent: string;
+}): Promise<void> {
+  const pixelId = (process.env.META_PIXEL_ID || '').trim();
+  const accessToken = (process.env.META_CAPI_ACCESS_TOKEN || '').trim();
+  if (!pixelId || !accessToken) return;
+  const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
+  await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      data: [
+        {
+          event_name: event.eventName,
+          event_time: Math.floor(Date.now() / 1000),
+          event_id: event.eventId,
+          action_source: 'website',
+          event_source_url: event.pageUrl,
+          user_data: { client_user_agent: event.userAgent },
+          custom_data: { currency: 'BDT', value: event.valueBdt },
+        },
+      ],
+      access_token: accessToken,
+    }),
+  });
+}
+
+function sendServerPurchaseEvent(req: Request, orderId: string, totalBdt: number): void {
+  const origin = (process.env.APP_URL || '').trim().replace(/\/$/, '');
+  void sendCapiEvent({
+    eventName: 'Purchase',
+    eventId: `purchase-${orderId}`,
+    pageUrl: origin ? `${origin}/order-success/${orderId}` : `/order-success/${orderId}`,
+    valueBdt: totalBdt,
+    userAgent: req.headers['user-agent'] || '',
+  }).catch(() => undefined);
+}
+
+app.post('/api/events/capi', capiLimiter, async (req, res) => {
   const pixelId = (process.env.META_PIXEL_ID || '').trim();
   const accessToken = (process.env.META_CAPI_ACCESS_TOKEN || '').trim();
   if (!pixelId || !accessToken) {
@@ -1266,10 +1317,11 @@ app.post('/api/events/capi', async (req, res) => {
   }
 
   const schema = z.object({
-    eventName: z.string().min(2).max(60),
+    // Allowlist: Purchase is deliberately excluded (server-side only).
+    eventName: z.enum(['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Search', 'Lead']),
     eventId: z.string().min(6).max(80),
     pageUrl: z.string().url().max(500),
-    valueBdt: z.number().nonnegative().optional(),
+    valueBdt: z.number().nonnegative().max(10_000_000).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -1278,29 +1330,12 @@ app.post('/api/events/capi', async (req, res) => {
   }
 
   try {
-    const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
-    await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: [
-          {
-            event_name: parsed.data.eventName,
-            event_time: Math.floor(Date.now() / 1000),
-            event_id: parsed.data.eventId,
-            action_source: 'website',
-            event_source_url: parsed.data.pageUrl,
-            user_data: {
-              client_user_agent: req.headers['user-agent'] || '',
-            },
-            custom_data: {
-              currency: 'BDT',
-              value: parsed.data.valueBdt || 0,
-            },
-          },
-        ],
-        access_token: accessToken,
-      }),
+    await sendCapiEvent({
+      eventName: parsed.data.eventName,
+      eventId: parsed.data.eventId,
+      pageUrl: parsed.data.pageUrl,
+      valueBdt: parsed.data.valueBdt || 0,
+      userAgent: req.headers['user-agent'] || '',
     });
     res.json({ ok: true });
   } catch {

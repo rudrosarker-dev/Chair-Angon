@@ -31,15 +31,31 @@ export function computeOrderTotals(
   const productMap = new Map(catalogProducts.map((p) => [p.id, p]));
   const items: OrderItemSnapshot[] = [];
 
+  // Merge duplicate lines (same product + variant) BEFORE the stock cap, so
+  // splitting one product across many lines cannot bypass the cap. This runs
+  // server-side too (Express + Cloudflare both call computeOrderTotals).
+  const merged = new Map<string, CartItem>();
   for (const item of cartItems) {
+    const key = `${item.productId}::${item.variantId || ''}`;
+    const prev = merged.get(key);
+    if (prev) prev.quantity = (Number(prev.quantity) || 0) + (Number(item.quantity) || 0);
+    else merged.set(key, { ...item });
+  }
+
+  const usedByProduct = new Map<string, number>();
+  for (const item of merged.values()) {
     const product = productMap.get(item.productId);
     if (!product || product.status !== 'active') continue;
 
-    // Enforce positive integer quantity capped at available stock (or 20 max per order)
+    // Enforce positive integer quantity capped at available stock (or 20 max
+    // per order), cumulatively across variants of the same product.
     const rawQty = Math.floor(Number(item.quantity));
     if (!Number.isFinite(rawQty) || rawQty <= 0) continue;
-    const maxAllowed = Math.max(1, Math.min(product.stockQty || 1, 20));
-    const quantity = Math.min(rawQty, maxAllowed);
+    const cap = Math.min(product.stockQty || 1, 20);
+    const alreadyUsed = usedByProduct.get(product.id) || 0;
+    const quantity = Math.min(rawQty, cap - alreadyUsed);
+    if (quantity <= 0) continue;
+    usedByProduct.set(product.id, alreadyUsed + quantity);
 
     const variant = item.variantId
       ? product.variants.find((v) => v.id === item.variantId)

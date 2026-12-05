@@ -1240,6 +1240,7 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
       createdAt: nowIso,
       updatedAt: nowIso,
     };
+    sendServerPurchaseEvent(request, env, orderId, authoritativeTotalBdt);
     return jsonResponse({ ok: true, order: createdOrder }, 201);
   } catch (err) {
     console.error('order creation failed:', err instanceof Error ? err.message : String(err));
@@ -1707,6 +1708,53 @@ async function handleMessageRead(request: Request, env: Env, id: string): Promis
   }
 }
 
+// Purchase events are sent ONLY server-side after a real order is created
+// (sendServerPurchaseEvent). The public endpoint accepts just non-Purchase
+// funnel events, so nobody can forge Purchase conversions.
+async function sendCapiEvent(
+  env: Env,
+  event: { eventName: string; eventId: string; pageUrl: string; valueBdt: number; userAgent: string }
+): Promise<void> {
+  const pixelId = (env.META_PIXEL_ID || '').trim();
+  const accessToken = (env.META_CAPI_ACCESS_TOKEN || '').trim();
+  if (!pixelId || !accessToken) return;
+  const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
+  await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      data: [
+        {
+          event_name: event.eventName,
+          event_time: Math.floor(Date.now() / 1000),
+          event_id: event.eventId,
+          action_source: 'website',
+          event_source_url: event.pageUrl,
+          user_data: { client_user_agent: event.userAgent },
+          custom_data: { currency: 'BDT', value: event.valueBdt },
+        },
+      ],
+      access_token: accessToken,
+    }),
+  });
+}
+
+function sendServerPurchaseEvent(
+  request: Request,
+  env: Env,
+  orderId: string,
+  totalBdt: number
+): void {
+  const origin = (env.APP_URL || '').trim().replace(/\/$/, '') || new URL(request.url).origin;
+  void sendCapiEvent(env, {
+    eventName: 'Purchase',
+    eventId: `purchase-${orderId}`,
+    pageUrl: `${origin}/order-success/${orderId}`,
+    valueBdt: totalBdt,
+    userAgent: request.headers.get('user-agent') || '',
+  }).catch(() => undefined);
+}
+
 async function handleCapi(request: Request, env: Env): Promise<Response> {
   const pixelId = (env.META_PIXEL_ID || '').trim();
   const accessToken = (env.META_CAPI_ACCESS_TOKEN || '').trim();
@@ -1714,33 +1762,22 @@ async function handleCapi(request: Request, env: Env): Promise<Response> {
 
   const body = await parseJsonBody(request);
   const schema = z.object({
-    eventName: z.string().min(2).max(60),
+    // Allowlist: Purchase is deliberately excluded (server-side only).
+    eventName: z.enum(['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Search', 'Lead']),
     eventId: z.string().min(6).max(80),
     pageUrl: z.string().url().max(500),
-    valueBdt: z.number().nonnegative().optional(),
+    valueBdt: z.number().nonnegative().max(10_000_000).optional(),
   });
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonResponse({ ok: false, error: 'Invalid event payload.' }, 400);
 
   try {
-    const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
-    await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: [
-          {
-            event_name: parsed.data.eventName,
-            event_time: Math.floor(Date.now() / 1000),
-            event_id: parsed.data.eventId,
-            action_source: 'website',
-            event_source_url: parsed.data.pageUrl,
-            user_data: { client_user_agent: request.headers.get('user-agent') || '' },
-            custom_data: { currency: 'BDT', value: parsed.data.valueBdt || 0 },
-          },
-        ],
-        access_token: accessToken,
-      }),
+    await sendCapiEvent(env, {
+      eventName: parsed.data.eventName,
+      eventId: parsed.data.eventId,
+      pageUrl: parsed.data.pageUrl,
+      valueBdt: parsed.data.valueBdt || 0,
+      userAgent: request.headers.get('user-agent') || '',
     });
     return jsonResponse({ ok: true });
   } catch {
@@ -1825,7 +1862,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     if (method === 'POST' && path === '/api/admin/blocked-phones') {
       return await handleBlockPhone(request, env);
     }
-    if (method === 'POST' && path === '/api/events/capi') return await handleCapi(request, env);
+    if (method === 'POST' && path === '/api/events/capi') {
+      if (!rateLimitOk(request, 'capi', 60_000, 30)) {
+        return jsonResponse({ ok: false, error: 'Too many events. Please slow down.' }, 429);
+      }
+      return await handleCapi(request, env);
+    }
 
     const invoiceMatch = path.match(/^\/api\/orders\/([^/]+)\/invoice\.pdf$/);
     if (method === 'GET' && invoiceMatch) {

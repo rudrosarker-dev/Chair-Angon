@@ -675,7 +675,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
-      if (backendStatus.backendActive && (eventName === 'Purchase' || eventName === 'InitiateCheckout')) {
+      // Purchase CAPI is sent server-side after order creation; never from browser.
+      if (backendStatus.backendActive && eventName === 'InitiateCheckout') {
         void fetch('/api/events/capi', {
           method: 'POST',
           credentials: 'same-origin',

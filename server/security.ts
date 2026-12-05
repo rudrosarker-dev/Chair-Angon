@@ -336,8 +336,9 @@ export function createRateLimiter(opts: { windowMs: number; max: number; message
   }, Math.max(30_000, opts.windowMs)).unref();
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const forwarded = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim();
-    const ip = forwarded || req.socket.remoteAddress || 'unknown';
+    // req.ip respects 'trust proxy' (1 hop in server/index.ts): Express takes the
+    // IP appended by our own proxy, not a client-supplied x-forwarded-for entry.
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const cutoff = now - opts.windowMs;
     const prev = (hits.get(ip) || []).filter((t) => t > cutoff);
