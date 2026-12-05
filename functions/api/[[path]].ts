@@ -501,7 +501,12 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_ca_contact_messages_created ON chair_angan_contact_messages(created_at DESC)',
 ];
 
-let schemaPromise: Promise<void> | null = null;
+// Boolean only — never cache a Promise across requests. With Cloudflare's
+// handle_cross_request_promise_resolution flag, awaiting a promise created
+// by an earlier (ended) request throws, which broke order creation on
+// reused isolates. Each request runs its own check until the schema is
+// confirmed ready, then later requests skip it via this flag.
+let schemaReady = false;
 
 const REQUIRED_TABLES = [
   'chair_angan_users',
@@ -512,57 +517,53 @@ const REQUIRED_TABLES = [
 ] as const;
 
 async function ensureDatabaseSchema(env: Env): Promise<void> {
-  if (!isDatabaseConfigured(env)) return;
-  if (!schemaPromise) {
-    const sql = getSql(env);
-    schemaPromise = (async () => {
-      try {
-        const rows = await queryRows<{ tablename: string }>(
-          sql,
-          `SELECT tablename FROM pg_tables
-            WHERE schemaname = 'public'
-              AND tablename IN ('chair_angan_users', 'chair_angan_cms_documents', 'chair_angan_orders', 'chair_angan_blocked_phones', 'chair_angan_contact_messages')`,
-          []
-        );
-        const existing = new Set(rows.map((r) => r.tablename));
-        if (REQUIRED_TABLES.every((t) => existing.has(t))) {
-          return;
-        }
-      } catch (err) {
-        console.error('schema check failed:', err instanceof Error ? err.message : String(err));
-      }
-
-      let allOk = true;
-      for (const statement of SCHEMA_STATEMENTS) {
-        try {
-          await sql.query(statement, []);
-        } catch (err) {
-          allOk = false;
-          console.error(
-            `schema init statement failed (${statement.slice(0, 60)}...):`,
-            err instanceof Error ? err.message : String(err)
-          );
-        }
-      }
-
-      // One-time best-effort migration of public_catalog if previously stored in cms_documents
-      try {
-        await sql.query(
-          `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
-           SELECT key, payload, updated_at FROM cms_documents WHERE key = 'public_catalog'
-           ON CONFLICT (key) DO NOTHING`,
-          []
-        );
-      } catch {
-        // Ignore if legacy cms_documents table does not exist
-      }
-
-      if (!allOk) {
-        schemaPromise = null;
-      }
-    })();
+  if (!isDatabaseConfigured(env) || schemaReady) return;
+  const sql = getSql(env);
+  try {
+    const rows = await queryRows<{ tablename: string }>(
+      sql,
+      `SELECT tablename FROM pg_tables
+        WHERE schemaname = 'public'
+          AND tablename IN ('chair_angan_users', 'chair_angan_cms_documents', 'chair_angan_orders', 'chair_angan_blocked_phones', 'chair_angan_contact_messages')`,
+      []
+    );
+    const existing = new Set(rows.map((r) => r.tablename));
+    if (REQUIRED_TABLES.every((t) => existing.has(t))) {
+      schemaReady = true;
+      return;
+    }
+  } catch (err) {
+    console.error('schema check failed:', err instanceof Error ? err.message : String(err));
   }
-  await schemaPromise;
+
+  let allOk = true;
+  for (const statement of SCHEMA_STATEMENTS) {
+    try {
+      await sql.query(statement, []);
+    } catch (err) {
+      allOk = false;
+      console.error(
+        `schema init statement failed (${statement.slice(0, 60)}...):`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+
+  // One-time best-effort migration of public_catalog if previously stored in cms_documents
+  try {
+    await sql.query(
+      `INSERT INTO chair_angan_cms_documents (key, payload, updated_at)
+       SELECT key, payload, updated_at FROM cms_documents WHERE key = 'public_catalog'
+       ON CONFLICT (key) DO NOTHING`,
+      []
+    );
+  } catch {
+    // Ignore if legacy cms_documents table does not exist
+  }
+
+  if (allOk) {
+    schemaReady = true;
+  }
 }
 
 type PublicCatalog = Omit<CmsState, 'orders' | 'blockedPhones' | 'contactMessages' | 'analyticsEvents'>;
