@@ -16,7 +16,7 @@ import { useCms } from '../store/cmsStore';
 import type { CourierPartner, Order, OrderStatus } from '../types/cms';
 import { computeCourierFraudRatio } from '../utils/antifraud';
 import { formatBDT, generateOrdersCsv } from '../utils/commerce';
-import { downloadOrderInvoice, printOrderInvoice } from '../utils/invoice';
+import { printOrderInvoice } from '../utils/invoice';
 import { isSupabaseConfigured, supabaseBookCourier } from '../utils/supabaseAdapter';
 
 const STATUS_TABS: Array<'All' | OrderStatus | 'Flagged'> = [
@@ -571,17 +571,15 @@ export function AdminOrdersModule() {
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 no-print">
-              <button
-                type="button"
-                onClick={() => {
-                  downloadOrderInvoice(invoiceOrder, state.settings);
-                  pushToast(`Downloaded invoice ${invoiceOrder.id}`, 'success');
-                }}
+              <a
+                href={`/api/orders/${encodeURIComponent(invoiceOrder.id)}/invoice.pdf`}
+                download
+                onClick={() => pushToast('Invoice PDF download শুরু হচ্ছে...', 'info')}
                 className="px-4 py-2 border border-[#E5E7EB] bg-[#F8F9FA] text-[#111111] text-xs font-semibold rounded-xl hover:border-[#111111] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download Invoice</span>
-              </button>
+              </a>
               <button
                 type="button"
                 onClick={() => {

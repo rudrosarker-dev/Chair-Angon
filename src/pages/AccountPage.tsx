@@ -15,7 +15,7 @@ import { Link } from '../context/RouterContext';
 import { BD_LOCATIONS, getDistrictsForDivision, getUpazilasForDistrict } from '../data/bdLocations';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
-import { downloadOrderInvoice, printOrderInvoice } from '../utils/invoice';
+import { printOrderInvoice } from '../utils/invoice';
 
 export function AccountPage() {
   const {
@@ -373,14 +373,14 @@ export function AccountPage() {
                           <Printer className="w-3.5 h-3.5" />
                           <span>Print</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadOrderInvoice(order, state.settings)}
+                        <a
+                          href={`/api/orders/${encodeURIComponent(order.id)}/invoice.pdf?phone=${encodeURIComponent(order.phone)}`}
+                          download
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-[#E5E7EB] text-xs font-medium rounded-lg hover:border-[#111111] cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Invoice</span>
-                        </button>
+                        </a>
                       </div>
                     </div>
                   </div>

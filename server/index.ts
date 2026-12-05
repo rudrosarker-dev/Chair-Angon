@@ -8,6 +8,7 @@ import { INITIAL_CMS_STATE } from '../src/data/seedData';
 import type { CmsState, CourierPartner, Order } from '../src/types/cms';
 import { computeOrderTotals } from '../src/utils/commerce';
 import { sanitizeRichHtml, sanitizeSafeImageSrc } from '../src/utils/security';
+import { generateInvoicePdf } from '../shared/invoicePdf';
 import { ensureDatabaseSchema, getDbPool, isDatabaseConfigured } from './db';
 import {
   clearSessionCookie,
@@ -18,6 +19,7 @@ import {
   sanitizeRelativeRedirect,
   securityHeadersMiddleware,
   setSessionCookie,
+  setUiHintCookie,
   verifyAdminCredentials,
   verifySameOriginMiddleware,
   type SessionPayload,
@@ -413,6 +415,7 @@ app.get('/api/auth/google/callback', authLimiter, async (req, res) => {
       avatarUrl,
       role: assignedRole,
     });
+    setUiHintCookie(res, { name: displayName, email: normalizedEmail, avatarUrl, role: assignedRole });
 
     res.redirect(302, stateCheck.returnTo);
   } catch {
@@ -443,6 +446,7 @@ app.post('/api/auth/admin/login', authLimiter, (req, res) => {
     name: 'Administrator',
     role: 'admin',
   });
+  setUiHintCookie(res, { name: 'Administrator', email: normalizedEmail, role: 'admin' });
   res.json({
     ok: true,
     user: {
@@ -745,6 +749,133 @@ app.get('/api/orders/my', async (req, res) => {
     res.json({ ok: true, orders });
   } catch {
     res.status(500).json({ ok: false, error: 'Failed to load orders.' });
+  }
+});
+
+
+const trackLimiter = createRateLimiter({
+  windowMs: 10 * 60_000,
+  max: 30,
+  message: 'Too many tracking requests. Please wait a few minutes.',
+});
+
+app.get('/api/orders/track', trackLimiter, async (req, res) => {
+  if (!isDatabaseConfigured()) {
+    res.json({ ok: true, order: null });
+    return;
+  }
+  const rawId = String(req.query.id || '').trim().toUpperCase();
+  const normPhone = normalizeBdPhone(String(req.query.phone || ''));
+  if (!rawId || !BD_PHONE_REGEX.test(normPhone)) {
+    res.status(400).json({ ok: false, error: 'Invalid Order ID or mobile number.' });
+    return;
+  }
+  try {
+    await ensureDatabaseSchema();
+    const { rows } = await getDbPool().query(
+      `SELECT id, status, courier_partner, courier_tracking_id, created_at, total_bdt
+       FROM chair_angan_orders
+       WHERE UPPER(id) = $1 AND phone = $2
+       LIMIT 1`,
+      [rawId, normPhone]
+    );
+    if (!rows[0]) {
+      res.json({ ok: true, order: null });
+      return;
+    }
+    const r = rows[0];
+    res.json({
+      ok: true,
+      order: {
+        id: r.id,
+        status: r.status,
+        courier_partner: r.courier_partner || null,
+        courier_tracking_id: r.courier_tracking_id || null,
+        created_at: new Date(r.created_at).toISOString(),
+        total_bdt: Number(r.total_bdt),
+      },
+    });
+  } catch {
+    res.status(500).json({ ok: false, error: 'Could not verify order status.' });
+  }
+});
+
+/**
+ * Real PDF invoice download. Works in iPhone Safari and Messenger/Facebook
+ * in-app browsers where blob: HTML downloads are blocked.
+ * Auth: session owner OR admin OR ?phone= matching the order phone.
+ */
+app.get('/api/orders/:id/invoice.pdf', trackLimiter, async (req, res) => {
+  if (!isDatabaseConfigured()) {
+    res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' });
+    return;
+  }
+  const rawId = String(req.params.id || '').trim().toUpperCase();
+  const normPhone = normalizeBdPhone(String(req.query.phone || ''));
+  const session = getRequestSession(req);
+  try {
+    await ensureDatabaseSchema();
+    const { rows } = await getDbPool().query(
+      `SELECT id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
+              items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
+              status, risk_level, risk_reasons, courier_partner, courier_tracking_id, created_at, updated_at
+       FROM chair_angan_orders
+       WHERE UPPER(id) = $1
+       LIMIT 1`,
+      [rawId]
+    );
+    const r = rows[0];
+    if (!r) {
+      res.status(404).json({ ok: false, error: 'Order not found.' });
+      return;
+    }
+    const isAdmin = session?.role === 'admin';
+    const isOwner =
+      !!session &&
+      ((r.user_id && r.user_id === session.userId) ||
+        (r.customer_email &&
+          String(r.customer_email).toLowerCase() === session.email.trim().toLowerCase()));
+    const phoneMatches = BD_PHONE_REGEX.test(normPhone) && normalizeBdPhone(String(r.phone)) === normPhone;
+    if (!isAdmin && !isOwner && !phoneMatches) {
+      res.status(403).json({ ok: false, error: 'Invoice access denied.' });
+      return;
+    }
+    const order: Order = {
+      id: r.id,
+      customerUserId: r.user_id,
+      customerEmail: r.customer_email,
+      customerName: r.customer_name,
+      phone: r.phone,
+      division: r.division,
+      district: r.district,
+      upazila: r.upazila,
+      address: r.address,
+      note: r.note,
+      items: r.items,
+      subtotalBdt: Number(r.subtotal_bdt),
+      discountBdt: Number(r.discount_bdt),
+      deliveryFeeBdt: Number(r.delivery_fee_bdt),
+      totalBdt: Number(r.total_bdt),
+      couponCode: r.coupon_code || undefined,
+      paymentMethod: 'COD',
+      status: r.status,
+      riskLevel: r.risk_level,
+      riskReasons: r.risk_reasons || [],
+      courierPartner: r.courier_partner || undefined,
+      courierTrackingId: r.courier_tracking_id || undefined,
+      createdAt: new Date(r.created_at).toISOString(),
+      updatedAt: new Date(r.updated_at).toISOString(),
+    };
+    const catalog = await loadPublicCatalogFromDb();
+    const pdf = generateInvoicePdf(order, catalog.settings);
+    const safeId = order.id.replace(/[^A-Za-z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="CHAIR-ANGAN-Invoice-${safeId}.pdf"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Length', String(pdf.byteLength));
+    res.end(Buffer.from(pdf));
+  } catch {
+    res.status(500).json({ ok: false, error: 'Could not generate invoice.' });
   }
 });
 

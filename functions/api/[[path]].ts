@@ -9,6 +9,7 @@ import { INITIAL_CMS_STATE } from '../../src/data/seedData';
 import type { CmsState, CourierPartner, Order } from '../../src/types/cms';
 import { computeOrderTotals } from '../../src/utils/commerce';
 import { sanitizeRichHtml, sanitizeSafeImageSrc } from '../../src/utils/security';
+import { generateInvoicePdf } from '../../shared/invoicePdf';
 
 export interface Env {
   DATABASE_URL?: string;
@@ -1313,6 +1314,62 @@ async function handleTrackOrderPublic(request: Request, env: Env): Promise<Respo
   }
 }
 
+
+/**
+ * Real PDF invoice download (iPhone Safari + Messenger in-app browser safe).
+ * Auth: session owner OR admin OR ?phone= matching the order phone.
+ */
+async function handleInvoicePdf(request: Request, env: Env, rawIdParam: string): Promise<Response> {
+  if (!isDatabaseConfigured(env)) {
+    return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
+  }
+  const rawId = rawIdParam.trim().toUpperCase();
+  const url = new URL(request.url);
+  const normPhone = normalizeBdPhone(url.searchParams.get('phone') || '');
+  const session = await getRequestSession(request, env);
+  try {
+    await ensureDatabaseSchema(env);
+    const rows = await queryRows(
+      getSql(env),
+      `SELECT id, user_id, customer_email, customer_name, phone, division, district, upazila, address, note,
+              items, subtotal_bdt, discount_bdt, delivery_fee_bdt, total_bdt, coupon_code, payment_method,
+              status, risk_level, risk_reasons, courier_partner, courier_tracking_id, created_at, updated_at
+       FROM chair_angan_orders
+       WHERE UPPER(id) = $1
+       LIMIT 1`,
+      [rawId]
+    );
+    const r = rows[0];
+    if (!r) return jsonResponse({ ok: false, error: 'Order not found.' }, 404);
+    const isAdmin = session?.role === 'admin';
+    const isOwner =
+      !!session &&
+      ((r.user_id && r.user_id === session.userId) ||
+        (r.customer_email &&
+          String(r.customer_email).toLowerCase() === session.email.trim().toLowerCase()));
+    const phoneMatches =
+      BD_PHONE_REGEX.test(normPhone) && normalizeBdPhone(String(r.phone)) === normPhone;
+    if (!isAdmin && !isOwner && !phoneMatches) {
+      return jsonResponse({ ok: false, error: 'Invoice access denied.' }, 403);
+    }
+    const order = mapOrderRow(r);
+    const catalog = await loadPublicCatalog(env);
+    const pdf = generateInvoicePdf(order, catalog.settings);
+    const safeId = order.id.replace(/[^A-Za-z0-9_-]/g, '');
+    return new Response(pdf as BodyInit, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="CHAIR-ANGAN-Invoice-${safeId}.pdf"`,
+        'Cache-Control': 'no-store',
+        'Content-Length': String(pdf.byteLength),
+      },
+    });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Could not generate invoice.' }, 500);
+  }
+}
+
 async function handleProfileUpdate(request: Request, env: Env): Promise<Response> {
   const session = await requireAuth(request, env);
   if (!isDatabaseConfigured(env)) {
@@ -1770,6 +1827,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     }
     if (method === 'POST' && path === '/api/events/capi') return await handleCapi(request, env);
 
+    const invoiceMatch = path.match(/^\/api\/orders\/([^/]+)\/invoice\.pdf$/);
+    if (method === 'GET' && invoiceMatch) {
+      if (!rateLimitOk(request, 'track', 5 * 60_000, 20)) {
+        return jsonResponse({ ok: false, error: 'Too many tracking requests.' }, 429);
+      }
+      return await handleInvoicePdf(request, env, decodeURIComponent(invoiceMatch[1]));
+    }
     const orderStatusMatch = path.match(/^\/api\/admin\/orders\/([^/]+)\/status$/);
     if (method === 'PATCH' && orderStatusMatch) {
       return await handleOrderStatus(request, env, decodeURIComponent(orderStatusMatch[1]));

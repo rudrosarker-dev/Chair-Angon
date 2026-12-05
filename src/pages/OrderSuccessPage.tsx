@@ -3,7 +3,7 @@ import { SeoHead } from '../components/SeoHead';
 import { Link } from '../context/RouterContext';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
-import { downloadOrderInvoice, printOrderInvoice } from '../utils/invoice';
+import { printOrderInvoice } from '../utils/invoice';
 
 export function OrderSuccessPage({ orderId }: { orderId: string }) {
   const { state, customerOrders, pushToast } = useCms();
@@ -38,10 +38,9 @@ export function OrderSuccessPage({ orderId }: { orderId: string }) {
     pushToast('Opening print-ready invoice...', 'info');
   };
 
-  const handleDownloadInvoice = () => {
-    downloadOrderInvoice(order, state.settings);
-    pushToast(`Downloaded invoice ${order.id}`, 'success');
-  };
+  // Real server PDF: works in iPhone Safari + Messenger in-app browser,
+  // where blob: downloads are blocked. Phone proves ownership like tracking.
+  const invoicePdfHref = `/api/orders/${encodeURIComponent(order.id)}/invoice.pdf?phone=${encodeURIComponent(order.phone)}`;
 
   return (
     <main className="pt-24 sm:pt-28 pb-16 bg-white">
@@ -137,14 +136,15 @@ export function OrderSuccessPage({ orderId }: { orderId: string }) {
               <Printer className="w-4 h-4" />
               <span>Print Invoice</span>
             </button>
-            <button
-              type="button"
-              onClick={handleDownloadInvoice}
+            <a
+              href={invoicePdfHref}
+              download
+              onClick={() => pushToast('Invoice PDF download শুরু হচ্ছে...', 'info')}
               className="py-2.5 px-4 border border-[#E5E7EB] bg-[#F8F9FA] text-[#111111] text-xs font-semibold rounded-xl hover:border-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>Download Invoice</span>
-            </button>
+            </a>
             <a
               href={waHref}
               target="_blank"

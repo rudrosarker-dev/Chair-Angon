@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 export const SESSION_COOKIE_NAME = 'chair_angan_session';
 export const OAUTH_STATE_COOKIE_NAME = 'chair_angan_oauth_state';
+export const UI_HINT_COOKIE_NAME = 'chair_angan_ui_hint';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const OAUTH_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
 
@@ -142,6 +143,26 @@ export function setSessionCookie(res: Response, payload: Omit<SessionPayload, 'e
 
 export function clearSessionCookie(res: Response): void {
   res.append('Set-Cookie', serializeCookie(SESSION_COOKIE_NAME, '', 0, 'Lax'));
+  res.append('Set-Cookie', serializeUiHintCookie('', 0));
+}
+
+/** Non-sensitive first-frame UI hint (name/email/avatar/role), readable by JS. */
+export function serializeUiHintCookie(value: string, maxAgeSeconds: number): string {
+  const parts = [
+    `${UI_HINT_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isProd) parts.push('Secure');
+  return parts.join('; ');
+}
+
+export function setUiHintCookie(
+  res: Response,
+  payload: { name: string; email: string; avatarUrl?: string; role: 'customer' | 'admin' }
+): void {
+  res.append('Set-Cookie', serializeUiHintCookie(JSON.stringify(payload), SESSION_TTL_SECONDS));
 }
 
 export function createOAuthStateCookie(res: Response, returnTo: string): string {
