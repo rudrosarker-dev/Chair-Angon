@@ -142,6 +142,23 @@ const OrderStatusSchema = z.object({
   ]),
 });
 
+
+const AdminOrderEditSchema = z.object({
+  customerName: z.string().trim().min(2).max(120),
+  phone: z.string().transform(normalizeBdPhone).refine((v) => BD_PHONE_REGEX.test(v), 'Invalid BD mobile number'),
+  division: z.string().trim().min(2).max(60),
+  district: z.string().trim().min(2).max(60),
+  upazila: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(6).max(400),
+  note: z.string().trim().max(400).optional().default(''),
+  status: OrderStatusSchema.shape.status,
+  items: z.array(z.object({
+    productId: z.string().trim().min(1).max(80),
+    variantName: z.string().trim().max(120).optional(),
+    quantity: z.number().int().min(1).max(20),
+  })).min(1).max(30),
+});
+
 const BookCourierSchema = z.object({
   partner: z.enum(['Steadfast', 'Pathao', 'RedX', 'Own Delivery']),
   manualTrackingId: z.string().trim().max(80).optional(),
@@ -1031,6 +1048,53 @@ app.patch('/api/admin/orders/:id/status', async (req, res) => {
     res.json({ ok: true });
   } catch {
     res.status(500).json({ ok: false, error: 'Failed to update order status.' });
+  }
+});
+
+app.patch('/api/admin/orders/:id', async (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const parsed = AdminOrderEditSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Invalid order edit.' });
+    return;
+  }
+  if (!isDatabaseConfigured()) { res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' }); return; }
+  try {
+    await ensureDatabaseSchema();
+    const db = getDbPool();
+    const { rows } = await db.query('SELECT coupon_code FROM chair_angan_orders WHERE id = $1 LIMIT 1', [req.params.id]);
+    if (rows.length === 0) { res.status(404).json({ ok: false, error: 'Order not found.' }); return; }
+    // Totals recalculated server-side from catalog; client prices never trusted.
+    const catalog = await loadPublicCatalogFromDb();
+    const totals = computeOrderTotals(parsed.data.items, catalog.products, rows[0].coupon_code || '', catalog.coupons);
+    if (totals.items.length === 0) { res.status(400).json({ ok: false, error: 'Selected products are unavailable.' }); return; }
+    const d = parsed.data;
+    await db.query(
+      `UPDATE chair_angan_orders SET customer_name=$1, phone=$2, division=$3, district=$4, upazila=$5,
+       address=$6, note=$7, status=$8, items=$9::jsonb, subtotal_bdt=$10, discount_bdt=$11,
+       delivery_fee_bdt=0, total_bdt=$12, updated_at=NOW() WHERE id=$13`,
+      [d.customerName, d.phone, d.division, d.district, d.upazila, d.address, d.note, d.status,
+       JSON.stringify(totals.items), totals.subtotalBdt, totals.discountBdt,
+       Math.max(0, totals.subtotalBdt - totals.discountBdt), req.params.id]
+    );
+    res.json({ ok: true, items: totals.items, subtotalBdt: totals.subtotalBdt, discountBdt: totals.discountBdt, totalBdt: Math.max(0, totals.subtotalBdt - totals.discountBdt) });
+  } catch {
+    res.status(500).json({ ok: false, error: 'Failed to update order.' });
+  }
+});
+
+app.delete('/api/admin/orders/:id', async (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  if (!isDatabaseConfigured()) { res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' }); return; }
+  try {
+    await ensureDatabaseSchema();
+    const result = await getDbPool().query('DELETE FROM chair_angan_orders WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) { res.status(404).json({ ok: false, error: 'Order not found.' }); return; }
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ ok: false, error: 'Failed to delete order.' });
   }
 });
 

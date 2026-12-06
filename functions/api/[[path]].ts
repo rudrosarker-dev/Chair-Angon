@@ -723,6 +723,23 @@ const OrderStatusSchema = z.object({
   ]),
 });
 
+
+const AdminOrderEditSchema = z.object({
+  customerName: z.string().trim().min(2).max(120),
+  phone: z.string().transform(normalizeBdPhone).refine((v) => BD_PHONE_REGEX.test(v), 'Invalid BD mobile number'),
+  division: z.string().trim().min(2).max(60),
+  district: z.string().trim().min(2).max(60),
+  upazila: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(6).max(400),
+  note: z.string().trim().max(400).optional().default(''),
+  status: OrderStatusSchema.shape.status,
+  items: z.array(z.object({
+    productId: z.string().trim().min(1).max(80),
+    variantName: z.string().trim().max(120).optional(),
+    quantity: z.number().int().min(1).max(20),
+  })).min(1).max(30),
+});
+
 const BookCourierSchema = z.object({
   partner: z.enum(['Steadfast', 'Pathao', 'RedX', 'Own Delivery']),
   manualTrackingId: z.string().trim().max(80).optional(),
@@ -1501,6 +1518,46 @@ async function handleOrderStatus(
   }
 }
 
+async function handleAdminOrderEdit(request: Request, env: Env, orderId: string): Promise<Response> {
+  await requireAdmin(request, env);
+  const parsed = AdminOrderEditSchema.safeParse(await parseJsonBody(request));
+  if (!parsed.success) return jsonResponse({ ok: false, error: parsed.error.issues[0]?.message || 'Invalid order edit.' }, 400);
+  if (!isDatabaseConfigured(env)) return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
+  try {
+    await ensureDatabaseSchema(env);
+    const sql = getSql(env);
+    const rows = await queryRows(sql, 'SELECT coupon_code FROM chair_angan_orders WHERE id = $1 LIMIT 1', [orderId]);
+    if (rows.length === 0) return jsonResponse({ ok: false, error: 'Order not found.' }, 404);
+    const catalog = await loadPublicCatalog(env);
+    const totals = computeOrderTotals(parsed.data.items, catalog.products, (rows[0].coupon_code as string) || '', catalog.coupons);
+    if (totals.items.length === 0) return jsonResponse({ ok: false, error: 'Selected products are unavailable.' }, 400);
+    const d = parsed.data;
+    const totalBdt = Math.max(0, totals.subtotalBdt - totals.discountBdt);
+    await queryRows(sql,
+      `UPDATE chair_angan_orders SET customer_name=$1, phone=$2, division=$3, district=$4, upazila=$5,
+       address=$6, note=$7, status=$8, items=$9::jsonb, subtotal_bdt=$10, discount_bdt=$11,
+       delivery_fee_bdt=0, total_bdt=$12, updated_at=NOW() WHERE id=$13`,
+      [d.customerName, d.phone, d.division, d.district, d.upazila, d.address, d.note, d.status,
+       JSON.stringify(totals.items), totals.subtotalBdt, totals.discountBdt, totalBdt, orderId]);
+    return jsonResponse({ ok: true, items: totals.items, subtotalBdt: totals.subtotalBdt, discountBdt: totals.discountBdt, totalBdt });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Failed to update order.' }, 500);
+  }
+}
+
+async function handleAdminOrderDelete(request: Request, env: Env, orderId: string): Promise<Response> {
+  await requireAdmin(request, env);
+  if (!isDatabaseConfigured(env)) return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
+  try {
+    await ensureDatabaseSchema(env);
+    const rows = await queryRows(getSql(env), 'DELETE FROM chair_angan_orders WHERE id = $1 RETURNING id', [orderId]);
+    if (rows.length === 0) return jsonResponse({ ok: false, error: 'Order not found.' }, 404);
+    return jsonResponse({ ok: true });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Failed to delete order.' }, 500);
+  }
+}
+
 async function bookWithBangladeshCourier(
   env: Env,
   order: Record<string, unknown>,
@@ -1875,6 +1932,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         return jsonResponse({ ok: false, error: 'Too many tracking requests.' }, 429);
       }
       return await handleInvoicePdf(request, env, decodeURIComponent(invoiceMatch[1]));
+    }
+    const adminOrderMatch = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
+    if (method === 'PATCH' && adminOrderMatch) {
+      return await handleAdminOrderEdit(request, env, decodeURIComponent(adminOrderMatch[1]));
+    }
+    if (method === 'DELETE' && adminOrderMatch) {
+      return await handleAdminOrderDelete(request, env, decodeURIComponent(adminOrderMatch[1]));
     }
     const orderStatusMatch = path.match(/^\/api\/admin\/orders\/([^/]+)\/status$/);
     if (method === 'PATCH' && orderStatusMatch) {

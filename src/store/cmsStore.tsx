@@ -189,6 +189,12 @@ interface CmsContextValue {
 
   // Admin Helpers
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  editOrder: (orderId: string, patch: {
+    customerName: string; phone: string; division: string; district: string;
+    upazila: string; address: string; note: string; status: OrderStatus;
+    items: Array<{ productId: string; variantName?: string; quantity: number }>;
+  }) => Promise<boolean>;
+  deleteOrder: (orderId: string) => Promise<boolean>;
   assignCourier: (orderId: string, partner: CourierPartner, trackingId: string) => void;
   blockPhoneNumber: (phone: string, reason: string) => void;
   unblockPhoneNumber: (id: string) => void;
@@ -1007,6 +1013,50 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
   );
 
+  const editOrder = useCallback(
+    async (orderId: string, patch: Parameters<CmsContextValue['editOrder']>[1]) => {
+      if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
+        try {
+          const r = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+            method: 'PATCH', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+          });
+          const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; items?: Order['items']; subtotalBdt?: number; discountBdt?: number; totalBdt?: number } | null;
+          if (!r.ok || !j?.ok) { pushToast(j?.error || 'Order update failed.', 'error'); return false; }
+          updateState((prev) => ({ ...prev, orders: prev.orders.map((o) => o.id === orderId
+            ? { ...o, ...patch, items: j.items || o.items, subtotalBdt: j.subtotalBdt ?? o.subtotalBdt,
+                discountBdt: j.discountBdt ?? o.discountBdt, totalBdt: j.totalBdt ?? o.totalBdt,
+                updatedAt: new Date().toISOString() } : o) }));
+          pushToast(`Order ${orderId} updated`, 'success');
+          return true;
+        } catch { pushToast('Order update failed.', 'error'); return false; }
+      }
+      updateState((prev) => ({ ...prev, orders: prev.orders.map((o) => o.id === orderId
+        ? { ...o, ...patch, items: o.items.map((it) => { const p = patch.items.find((x) => x.productId === it.productId);
+            const q = p ? p.quantity : it.quantity; return { ...it, quantity: q, lineTotalBdt: it.unitPriceBdt * q }; }),
+            updatedAt: new Date().toISOString() } : o) }));
+      pushToast(`Order ${orderId} updated`, 'success');
+      return true;
+    },
+    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
+  );
+
+  const deleteOrder = useCallback(
+    async (orderId: string) => {
+      if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
+        try {
+          const r = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE', credentials: 'same-origin' });
+          const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+          if (!r.ok || !j?.ok) { pushToast(j?.error || 'Order delete failed.', 'error'); return false; }
+        } catch { pushToast('Order delete failed.', 'error'); return false; }
+      }
+      updateState((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== orderId) }));
+      pushToast(`Order ${orderId} deleted`, 'success');
+      return true;
+    },
+    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
+  );
+
   const assignCourier = useCallback(
     (orderId: string, partner: CourierPartner, trackingId: string) => {
       if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
@@ -1266,6 +1316,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     placeOrder,
     submitContactMessage,
     updateOrderStatus,
+    editOrder,
+    deleteOrder,
     assignCourier,
     blockPhoneNumber,
     unblockPhoneNumber,

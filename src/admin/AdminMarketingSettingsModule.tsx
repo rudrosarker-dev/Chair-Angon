@@ -206,7 +206,7 @@ export function AdminSettingsModule() {
       <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4 max-w-xl">
         <h2 className="text-sm font-semibold">Storefront Data Reset</h2>
         <p className="text-xs text-[#555B66] leading-relaxed">
-          Restore all 15 seeded products, 5 categories, hero slides, coupons, and sample orders back to CHAIR ANGAN defaults.
+          Restore seeded products, categories, hero slides and coupons to CHAIR ANGAN defaults. Orders, customers and messages are NOT touched.
         </p>
         <button
           type="button"

@@ -9,6 +9,8 @@ import {
   Printer,
   Send,
   ShieldAlert,
+  Pencil,
+  Trash2,
   Truck,
   X,
 } from 'lucide-react';
@@ -47,6 +49,8 @@ export function AdminOrdersModule() {
     adminToken,
     backendStatus,
     updateOrderStatus,
+    editOrder,
+    deleteOrder,
     assignCourier,
     blockPhoneNumber,
     pushToast,
@@ -54,6 +58,8 @@ export function AdminOrdersModule() {
 
   const [tab, setTab] = useState<(typeof STATUS_TABS)[number]>('All');
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
+  const [editDraft, setEditDraft] = useState<Order | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [fraudCheckOrderId, setFraudCheckOrderId] = useState<string | null>(null);
   const [bookingOrderId, setBookingOrderId] = useState<string | null>(null);
   const [courierDraft, setCourierDraft] = useState<
@@ -258,6 +264,15 @@ export function AdminOrdersModule() {
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>Invoice</span>
+                    </button>
+                    <button type="button" onClick={() => setEditDraft({ ...order, items: order.items.map((i) => ({ ...i })) })}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-[#E5E7EB] rounded-lg hover:bg-[#F8F9FA] cursor-pointer">
+                      <Pencil className="w-3.5 h-3.5" /><span>Edit</span>
+                    </button>
+                    <button type="button"
+                      onClick={() => { if (window.confirm(`Order ${order.id} permanently delete করবেন? এটা ফেরত আনা যাবে না।`)) void deleteOrder(order.id); }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-red-200 text-red-700 rounded-lg hover:bg-red-50 cursor-pointer">
+                      <Trash2 className="w-3.5 h-3.5" /><span>Delete</span>
                     </button>
                   </div>
                 </div>
@@ -485,6 +500,57 @@ export function AdminOrdersModule() {
       </div>
 
       {/* Printable Invoice Modal */}
+      {editDraft && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold">Edit Order {editDraft.id}</h2>
+              <button type="button" onClick={() => setEditDraft(null)} className="cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            {([['customerName','Customer name'],['phone','Phone'],['division','Division'],['district','District'],['upazila','Area / Upazila'],['address','Address'],['note','Note']] as const).map(([key,label]) => (
+              <label key={key} className="block text-xs font-semibold">{label}
+                <input value={String(editDraft[key] || '')} onChange={(e) => setEditDraft({ ...editDraft, [key]: e.target.value })}
+                  className="mt-1 w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-lg outline-none" />
+              </label>
+            ))}
+            <label className="block text-xs font-semibold">Status
+              <select value={editDraft.status} onChange={(e) => setEditDraft({ ...editDraft, status: e.target.value as OrderStatus })}
+                className="mt-1 w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded-lg outline-none">
+                {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold">Items (quantity — total server থেকে catalog দামে হিসাব হবে)</p>
+              {editDraft.items.map((it, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="flex-1">{it.name}{it.variantName ? ` · ${it.variantName}` : ''}</span>
+                  <input type="number" min={1} max={20} value={it.quantity} aria-label={`Quantity ${it.name}`}
+                    onChange={(e) => setEditDraft({ ...editDraft, items: editDraft.items.map((x,i) => i===idx ? { ...x, quantity: Math.max(1, Math.min(20, Number(e.target.value)||1)) } : x) })}
+                    className="w-20 px-2 py-1.5 border border-[#E5E7EB] rounded-lg outline-none" />
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button type="button" disabled={savingEdit} onClick={async () => {
+                  setSavingEdit(true);
+                  const ok = await editOrder(editDraft.id, {
+                    customerName: editDraft.customerName, phone: editDraft.phone, division: editDraft.division,
+                    district: editDraft.district, upazila: editDraft.upazila, address: editDraft.address,
+                    note: editDraft.note || '', status: editDraft.status,
+                    items: editDraft.items.map((i) => ({ productId: i.productId, variantName: i.variantName, quantity: i.quantity })),
+                  });
+                  setSavingEdit(false); if (ok) setEditDraft(null);
+                }}
+                className="flex-1 py-2.5 rounded-lg bg-[#111111] text-white text-sm font-semibold cursor-pointer disabled:opacity-50">
+                {savingEdit ? 'Saving…' : 'Save changes'}
+              </button>
+              <button type="button" onClick={() => setEditDraft(null)}
+                className="px-4 py-2.5 rounded-lg border border-[#E5E7EB] text-sm font-medium cursor-pointer">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {invoiceOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button

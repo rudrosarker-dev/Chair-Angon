@@ -78,6 +78,12 @@ export function loadLocalCmsState(fallback: CmsState): CmsState {
       homeSections: { ...fallback.homeSections, ...(parsed.homeSections || {}) },
       builtInPages: { ...fallback.builtInPages, ...(parsed.builtInPages || {}) },
     };
+    // Strip legacy demo seed rows persisted by older builds (admin starts fresh).
+    const DEMO_ORDER_IDS = new Set(['CA-261201','CA-261202','CA-261203','CA-261204','CA-261205']);
+    merged.orders = (merged.orders || []).filter((o) => !DEMO_ORDER_IDS.has(o.id));
+    merged.blockedPhones = (merged.blockedPhones || []).filter((b) => b.id !== 'blk-1');
+    merged.contactMessages = (merged.contactMessages || []).filter((m) => m.id !== 'msg-1' && m.id !== 'msg-2');
+    merged.analyticsEvents = (merged.analyticsEvents || []).filter((e) => !/^ae-[0-9]+$/.test(e.id));
     return stripLegacySecrets(merged, fallback.settings.marketing);
   } catch {
     return fallback;
