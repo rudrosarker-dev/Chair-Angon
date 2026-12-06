@@ -9,6 +9,7 @@ import type { CmsState, CourierPartner, Order } from '../src/types/cms';
 import { computeOrderTotals } from '../src/utils/commerce';
 import { sanitizeRichHtml, sanitizeSafeImageSrc } from '../src/utils/security';
 import { generateInvoicePdf } from '../shared/invoicePdf';
+import { injectVerificationTags, type VerificationTags } from '../shared/verificationTags';
 import { ensureDatabaseSchema, getDbPool, isDatabaseConfigured } from './db';
 import {
   clearSessionCookie,
@@ -1449,13 +1450,57 @@ if (fs.existsSync(distDir)) {
       immutable: true,
     })
   );
-  app.use(express.static(distDir, { maxAge: '1h' }));
+
+  // Server-render Google/Bing ownership verification metas into index.html.
+  // Verifiers read served HTML without running SPA JS, so the client-side
+  // SeoHead tags alone fail verification. Codes come from CMS marketing
+  // settings in DB, cached briefly so admin edits go live within a minute.
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  let verificationCache: { at: number; marketing: VerificationTags } | null = null;
+  async function loadVerificationTags(): Promise<VerificationTags> {
+    if (verificationCache && Date.now() - verificationCache.at < 60_000) {
+      return verificationCache.marketing;
+    }
+    let marketing: VerificationTags = INITIAL_CMS_STATE.settings.marketing;
+    try {
+      if (isDatabaseConfigured()) {
+        await ensureDatabaseSchema();
+        const { rows } = await getDbPool().query<{ marketing: VerificationTags | null }>(
+          `SELECT payload->'settings'->'marketing' AS marketing
+             FROM chair_angan_cms_documents WHERE key = $1 LIMIT 1`,
+          ['public_catalog']
+        );
+        if (rows[0]?.marketing) marketing = rows[0].marketing;
+      }
+    } catch {
+      // DB hiccup: serve HTML without tags rather than failing the page.
+    }
+    verificationCache = { at: Date.now(), marketing };
+    return marketing;
+  }
+
+  async function serveIndexHtml(_req: Request, res: Response) {
+    try {
+      const [html, marketing] = await Promise.all([
+        fs.promises.readFile(indexHtmlPath, 'utf8'),
+        loadVerificationTags(),
+      ]);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(injectVerificationTags(html, marketing));
+    } catch {
+      res.sendFile(indexHtmlPath);
+    }
+  }
+
+  app.get(['/', '/index.html'], serveIndexHtml);
+  app.use(express.static(distDir, { maxAge: '1h', index: false }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) {
       next();
       return;
     }
-    res.sendFile(path.join(distDir, 'index.html'));
+    void serveIndexHtml(req, res);
   });
 }
 
