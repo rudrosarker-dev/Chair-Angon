@@ -4,7 +4,11 @@ import type { NextFunction, Request, Response } from 'express';
 export const SESSION_COOKIE_NAME = 'chair_angan_session';
 export const OAUTH_STATE_COOKIE_NAME = 'chair_angan_oauth_state';
 export const UI_HINT_COOKIE_NAME = 'chair_angan_ui_hint';
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // customer: 7 days
+export const ADMIN_SESSION_TTL_SECONDS = 12 * 60 * 60; // admin: 12 hours absolute
+export const ADMIN_IDLE_TIMEOUT_SECONDS = 30 * 60; // admin: 30 min inactivity
+const ADMIN_ACTIVITY_REFRESH_SECONDS = 60; // re-issue cookie at most once a minute
+const ADMIN_TOKEN_VERSION = 2; // v1 (7-day, no activity claim) admin tokens are rejected
 const OAUTH_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
 
 export interface SessionPayload {
@@ -14,6 +18,9 @@ export interface SessionPayload {
   avatarUrl?: string;
   role: 'customer' | 'admin';
   exp: number;
+  iat?: number; // issued-at (admin v2)
+  act?: number; // last-activity (admin v2, refreshed on admin API calls)
+  v?: number; // token version (admin v2)
 }
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -63,11 +70,24 @@ export function verifyAdminCredentials(email: string, password: string): boolean
   return emailMatch && passMatch;
 }
 
-export function signSessionToken(payload: Omit<SessionPayload, 'exp'>): string {
-  const full: SessionPayload = {
-    ...payload,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-  };
+type SessionClaims = Omit<SessionPayload, 'exp' | 'iat' | 'act' | 'v'>;
+
+export function signSessionToken(
+  payload: SessionClaims,
+  preserve?: { iat: number; exp: number }
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const full: SessionPayload =
+    payload.role === 'admin'
+      ? {
+          ...payload,
+          v: ADMIN_TOKEN_VERSION,
+          iat: preserve?.iat ?? now,
+          act: now,
+          // Absolute 12h cap from login; activity refresh never extends it.
+          exp: preserve?.exp ?? now + ADMIN_SESSION_TTL_SECONDS,
+        }
+      : { ...payload, iat: now, exp: now + SESSION_TTL_SECONDS };
   const body = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getAuthSecret()).update(body).digest('base64url');
   return `${body}.${sig}`;
@@ -92,6 +112,15 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
     if (decoded.exp < Math.floor(Date.now() / 1000)) return null;
     if (decoded.role !== 'customer' && decoded.role !== 'admin') return null;
     if (!decoded.userId || !decoded.email) return null;
+    if (decoded.role === 'admin') {
+      const now = Math.floor(Date.now() / 1000);
+      // Reject legacy 7-day admin tokens (no version/activity claims).
+      if (decoded.v !== ADMIN_TOKEN_VERSION) return null;
+      if (typeof decoded.iat !== 'number' || typeof decoded.act !== 'number') return null;
+      if (decoded.iat > now + 60 || decoded.act < decoded.iat || decoded.act > now + 60) return null;
+      if (decoded.exp - decoded.iat > ADMIN_SESSION_TTL_SECONDS + 60) return null;
+      if (now - decoded.act > ADMIN_IDLE_TIMEOUT_SECONDS) return null; // idle timeout
+    }
     return decoded;
   } catch {
     return null;
@@ -136,9 +165,51 @@ export function serializeCookie(
   return parts.join('; ');
 }
 
-export function setSessionCookie(res: Response, payload: Omit<SessionPayload, 'exp'>): void {
+export function sessionTtlSeconds(role: 'customer' | 'admin'): number {
+  return role === 'admin' ? ADMIN_SESSION_TTL_SECONDS : SESSION_TTL_SECONDS;
+}
+
+export function setSessionCookie(res: Response, payload: SessionClaims): void {
   const token = signSessionToken(payload);
-  res.append('Set-Cookie', serializeCookie(SESSION_COOKIE_NAME, token, SESSION_TTL_SECONDS, 'Lax'));
+  res.append(
+    'Set-Cookie',
+    serializeCookie(SESSION_COOKIE_NAME, token, sessionTtlSeconds(payload.role), 'Lax')
+  );
+}
+
+/**
+ * Sliding idle window for admin: on admin API activity, re-issue the cookie
+ * with act=now (throttled), keeping the original iat/exp absolute cap.
+ */
+export function refreshAdminActivityCookie(res: Response, session: SessionPayload): void {
+  if (session.role !== 'admin' || typeof session.act !== 'number') return;
+  const now = Math.floor(Date.now() / 1000);
+  if (now - session.act < ADMIN_ACTIVITY_REFRESH_SECONDS) return;
+  const remaining = session.exp - now;
+  if (remaining <= 0) return;
+  const token = signSessionToken(
+    {
+      userId: session.userId,
+      email: session.email,
+      name: session.name,
+      avatarUrl: session.avatarUrl,
+      role: 'admin',
+    },
+    { iat: session.iat ?? now, exp: session.exp }
+  );
+  res.append('Set-Cookie', serializeCookie(SESSION_COOKIE_NAME, token, remaining, 'Lax'));
+  res.append(
+    'Set-Cookie',
+    serializeUiHintCookie(
+      JSON.stringify({
+        name: session.name,
+        email: session.email,
+        avatarUrl: session.avatarUrl,
+        role: 'admin',
+      }),
+      remaining
+    )
+  );
 }
 
 export function clearSessionCookie(res: Response): void {
@@ -162,7 +233,10 @@ export function setUiHintCookie(
   res: Response,
   payload: { name: string; email: string; avatarUrl?: string; role: 'customer' | 'admin' }
 ): void {
-  res.append('Set-Cookie', serializeUiHintCookie(JSON.stringify(payload), SESSION_TTL_SECONDS));
+  res.append(
+    'Set-Cookie',
+    serializeUiHintCookie(JSON.stringify(payload), sessionTtlSeconds(payload.role))
+  );
 }
 
 export function createOAuthStateCookie(res: Response, returnTo: string): string {

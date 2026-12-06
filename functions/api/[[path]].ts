@@ -45,11 +45,18 @@ interface SessionPayload {
   avatarUrl?: string;
   role: 'customer' | 'admin';
   exp: number;
+  iat?: number;
+  act?: number;
+  v?: number;
 }
 
 const SESSION_COOKIE_NAME = 'chair_angan_session';
 const OAUTH_STATE_COOKIE_NAME = 'chair_angan_oauth_state';
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // customer: 7 days
+const ADMIN_SESSION_TTL_SECONDS = 12 * 60 * 60; // admin: 12 hours absolute
+const ADMIN_IDLE_TIMEOUT_SECONDS = 30 * 60; // admin: 30 min inactivity
+const ADMIN_ACTIVITY_REFRESH_SECONDS = 60;
+const ADMIN_TOKEN_VERSION = 2; // v1 (7-day) admin tokens are rejected
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 const MAX_BODY_BYTES = 6_000_000;
 
@@ -207,11 +214,28 @@ function serializeCookie(name: string, value: string, maxAgeSeconds: number): st
   ].join('; ');
 }
 
-async function signSessionToken(env: Env, payload: Omit<SessionPayload, 'exp'>): Promise<string> {
-  const full: SessionPayload = {
-    ...payload,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-  };
+type SessionClaims = Omit<SessionPayload, 'exp' | 'iat' | 'act' | 'v'>;
+
+function sessionTtlSeconds(role: 'customer' | 'admin'): number {
+  return role === 'admin' ? ADMIN_SESSION_TTL_SECONDS : SESSION_TTL_SECONDS;
+}
+
+async function signSessionToken(
+  env: Env,
+  payload: SessionClaims,
+  preserve?: { iat: number; exp: number }
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const full: SessionPayload =
+    payload.role === 'admin'
+      ? {
+          ...payload,
+          v: ADMIN_TOKEN_VERSION,
+          iat: preserve?.iat ?? now,
+          act: now,
+          exp: preserve?.exp ?? now + ADMIN_SESSION_TTL_SECONDS,
+        }
+      : { ...payload, iat: now, exp: now + SESSION_TTL_SECONDS };
   const body = bytesToBase64Url(encoder.encode(JSON.stringify(full)));
   const sig = await hmacBase64Url(getAuthSecret(env), body);
   return `${body}.${sig}`;
@@ -235,15 +259,60 @@ function uiHintCookie(payload: {
   avatarUrl?: string;
   role: 'customer' | 'admin';
 }): string {
-  return serializeUiHintCookie(JSON.stringify(payload), SESSION_TTL_SECONDS);
+  return serializeUiHintCookie(JSON.stringify(payload), sessionTtlSeconds(payload.role));
 }
 
 function clearUiHintCookie(): string {
   return serializeUiHintCookie('', 0);
 }
 
-async function sessionCookie(env: Env, payload: Omit<SessionPayload, 'exp'>): Promise<string> {
-  return serializeCookie(SESSION_COOKIE_NAME, await signSessionToken(env, payload), SESSION_TTL_SECONDS);
+async function sessionCookie(env: Env, payload: SessionClaims): Promise<string> {
+  return serializeCookie(
+    SESSION_COOKIE_NAME,
+    await signSessionToken(env, payload),
+    sessionTtlSeconds(payload.role)
+  );
+}
+
+// Refreshed admin-activity cookies collected per request, appended by the
+// handleApiRequest wrapper (handlers return bare Responses).
+const pendingRefreshCookies = new WeakMap<Request, string[]>();
+
+async function refreshAdminActivityCookie(
+  request: Request,
+  env: Env,
+  session: SessionPayload
+): Promise<void> {
+  if (session.role !== 'admin' || typeof session.act !== 'number') return;
+  const now = Math.floor(Date.now() / 1000);
+  if (now - session.act < ADMIN_ACTIVITY_REFRESH_SECONDS) return;
+  const remaining = session.exp - now;
+  if (remaining <= 0) return;
+  const token = await signSessionToken(
+    env,
+    {
+      userId: session.userId,
+      email: session.email,
+      name: session.name,
+      avatarUrl: session.avatarUrl,
+      role: 'admin',
+    },
+    { iat: session.iat ?? now, exp: session.exp }
+  );
+  const cookies = pendingRefreshCookies.get(request) || [];
+  cookies.push(serializeCookie(SESSION_COOKIE_NAME, token, remaining));
+  cookies.push(
+    serializeUiHintCookie(
+      JSON.stringify({
+        name: session.name,
+        email: session.email,
+        avatarUrl: session.avatarUrl,
+        role: 'admin',
+      }),
+      remaining
+    )
+  );
+  pendingRefreshCookies.set(request, cookies);
 }
 
 function clearSessionCookie(): string {
@@ -263,6 +332,14 @@ async function getRequestSession(request: Request, env: Env): Promise<SessionPay
     if (decoded.exp < Math.floor(Date.now() / 1000)) return null;
     if (decoded.role !== 'customer' && decoded.role !== 'admin') return null;
     if (!decoded.userId || !decoded.email) return null;
+    if (decoded.role === 'admin') {
+      const now = Math.floor(Date.now() / 1000);
+      if (decoded.v !== ADMIN_TOKEN_VERSION) return null; // reject legacy 7-day admin tokens
+      if (typeof decoded.iat !== 'number' || typeof decoded.act !== 'number') return null;
+      if (decoded.iat > now + 60 || decoded.act < decoded.iat || decoded.act > now + 60) return null;
+      if (decoded.exp - decoded.iat > ADMIN_SESSION_TTL_SECONDS + 60) return null;
+      if (now - decoded.act > ADMIN_IDLE_TIMEOUT_SECONDS) return null;
+    }
     return decoded;
   } catch {
     return null;
@@ -766,6 +843,7 @@ async function requireAdmin(request: Request, env: Env): Promise<SessionPayload>
   if (!session || session.role !== 'admin') {
     throw new HttpError(403, 'Forbidden: Administrator access required.');
   }
+  await refreshAdminActivityCookie(request, env, session);
   return session;
 }
 
@@ -785,6 +863,7 @@ function handleHealth(env: Env): Response {
 
 async function handleAuthMe(request: Request, env: Env): Promise<Response> {
   const session = await getRequestSession(request, env);
+  if (session) await refreshAdminActivityCookie(request, env, session);
   if (!session) return jsonResponse({ ok: true, user: null });
 
   if (isDatabaseConfigured(env) && session.userId !== 'env-admin') {
@@ -1872,7 +1951,7 @@ async function handleCapi(request: Request, env: Env): Promise<Response> {
 // ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
-export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
+async function dispatchApiRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
@@ -1998,6 +2077,20 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     }
     return jsonResponse({ ok: false, error: 'An unexpected server error occurred.' }, 500);
   }
+}
+
+export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
+  const response = await dispatchApiRequest(request, env);
+  const refresh = pendingRefreshCookies.get(request);
+  if (!refresh || refresh.length === 0) return response;
+  pendingRefreshCookies.delete(request);
+  const headers = new Headers(response.headers);
+  for (const cookie of refresh) headers.append('Set-Cookie', cookie);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 export const onRequest = async (context: PagesContext): Promise<Response> =>

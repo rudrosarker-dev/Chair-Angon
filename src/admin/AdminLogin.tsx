@@ -45,6 +45,15 @@ export function AdminLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [idleNotice] = useState<boolean>(() => {
+    try {
+      const flagged = window.sessionStorage.getItem('chair_angan_admin_idle_logout') === '1';
+      if (flagged) window.sessionStorage.removeItem('chair_angan_admin_idle_logout');
+      return flagged;
+    } catch {
+      return false;
+    }
+  });
   const [loading, setLoading] = useState(false);
   const [lockout, setLockout] = useState<LoginLockoutState>(() => loadLockoutState());
   const [nowTick, setNowTick] = useState(Date.now());
@@ -201,6 +210,16 @@ export function AdminLogin() {
               <code className="font-mono-tabular">ADMIN_EMAIL</code> /{' '}
               <code className="font-mono-tabular">ADMIN_PASSWORD</code>.
             </span>
+          </div>
+        )}
+
+        {idleNotice && (
+          <div
+            role="status"
+            className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>৩০ মিনিট নিষ্ক্রিয় থাকায় নিরাপত্তার জন্য auto logout হয়েছে। আবার login করুন।</span>
           </div>
         )}
 

@@ -20,6 +20,7 @@ import {
   securityHeadersMiddleware,
   setSessionCookie,
   setUiHintCookie,
+  refreshAdminActivityCookie,
   verifyAdminCredentials,
   verifySameOriginMiddleware,
   type SessionPayload,
@@ -187,6 +188,7 @@ function requireAdmin(req: Request, res: Response): SessionPayload | null {
     res.status(403).json({ ok: false, error: 'Forbidden: Administrator access required.' });
     return null;
   }
+  refreshAdminActivityCookie(res, session); // sliding 30-min idle window
   return session;
 }
 
@@ -256,6 +258,7 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/auth/me', async (req, res) => {
   const session = getRequestSession(req);
+  if (session) refreshAdminActivityCookie(res, session);
   if (!session) {
     res.json({ ok: true, user: null });
     return;

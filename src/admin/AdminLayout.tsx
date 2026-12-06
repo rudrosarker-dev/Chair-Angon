@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   ExternalLink,
@@ -86,6 +86,58 @@ export function AdminLayout() {
       setActiveTab(adminJumpTarget.tab);
     }
   }, [adminJumpTarget]);
+
+  // Admin idle timeout: 30 min without activity -> auto logout (server also
+  // enforces this via the token's activity claim). While active, ping
+  // /api/auth/me every ~5 min so the server refreshes the activity claim.
+  const idleLogoutRef = useRef(false);
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+    idleLogoutRef.current = false;
+    const IDLE_MS = 30 * 60 * 1000;
+    const PING_MS = 5 * 60 * 1000;
+    let lastActivity = Date.now();
+    let lastPing = Date.now();
+    const markActive = () => {
+      lastActivity = Date.now();
+    };
+    const logoutIdle = () => {
+      if (idleLogoutRef.current) return;
+      idleLogoutRef.current = true;
+      try {
+        window.sessionStorage.setItem('chair_angan_admin_idle_logout', '1');
+      } catch {
+        // ignore
+      }
+      setAdminSession(null); // clears server cookie via /api/auth/logout
+      pushToast('৩০ মিনিট নিষ্ক্রিয় থাকায় admin থেকে auto logout হয়েছে', 'info');
+    };
+    const check = () => {
+      const now = Date.now();
+      if (now - lastActivity >= IDLE_MS) {
+        logoutIdle();
+        return;
+      }
+      if (now - lastPing >= PING_MS && lastActivity > lastPing) {
+        lastPing = now;
+        void fetch('/api/auth/me', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j: { user?: { role?: string } | null } | null) => {
+            if (j && (!j.user || j.user.role !== 'admin')) logoutIdle();
+          })
+          .catch(() => undefined);
+      }
+    };
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    events.forEach((e) => window.addEventListener(e, markActive, { passive: true }));
+    document.addEventListener('visibilitychange', check);
+    const timer = window.setInterval(check, 15_000);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, markActive));
+      document.removeEventListener('visibilitychange', check);
+      window.clearInterval(timer);
+    };
+  }, [isAdminAuthenticated, pushToast, setAdminSession]);
 
   if (!isAdminAuthenticated) {
     return (
