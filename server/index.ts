@@ -31,6 +31,20 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
+// Canonical host: www.chairangan.com -> chairangan.com (SEO duplicate avoidance).
+// Exact host match only, so pages.dev / localhost / preview hosts are unaffected.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (process.env.NODE_ENV === 'production') {
+    const host = String(req.headers.host || '').toLowerCase().split(':')[0];
+    if (host === 'www.chairangan.com') {
+      const status = req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
+      res.redirect(status, `https://chairangan.com${req.originalUrl}`);
+      return;
+    }
+  }
+  next();
+});
+
 app.use(securityHeadersMiddleware);
 app.use(express.json({ limit: '6mb' }));
 
