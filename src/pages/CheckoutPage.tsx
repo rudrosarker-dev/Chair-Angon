@@ -74,11 +74,6 @@ export function CheckoutPage() {
     e.preventDefault();
     setFormError(null);
 
-    if (!customerUser) {
-      triggerGoogleSignIn('/checkout');
-      return;
-    }
-
     if (customerName.trim().length < 2) {
       showValidationError('অনুগ্রহ করে আপনার নাম লিখুন।');
       return;
@@ -153,29 +148,7 @@ export function CheckoutPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
             {/* Left Zone (7 cols): Sign-in Prompt OR Compact Delivery Form */}
             <div className="lg:col-span-7">
-              {!customerUser ? (
-                <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-7 space-y-4 shadow-xs">
-                  <div className="space-y-1">
-                    <h2 className="text-base sm:text-lg font-semibold text-[#111111]">
-                      অর্ডার করতে সাইন ইন করুন
-                    </h2>
-                    <p className="text-xs sm:text-sm text-[#555B66] leading-relaxed">
-                      অর্ডার কনফার্ম ও ট্র্যাক করতে আপনার Google অ্যাকাউন্ট দিয়ে এগিয়ে যান।
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => triggerGoogleSignIn('/checkout')}
-                    className="w-full py-3 px-4 bg-[#111111] hover:bg-[#E05A2B] text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-                  >
-                    <span className="bg-white p-1 rounded-full flex items-center justify-center">
-                      <GoogleGIcon className="w-4 h-4" />
-                    </span>
-                    <span>Continue with Google</span>
-                  </button>
-                </div>
-              ) : (
+              {(
                 <form
                   onSubmit={handleSubmit}
                   noValidate
@@ -347,6 +320,17 @@ export function CheckoutPage() {
                       ? 'অর্ডার প্রসেস হচ্ছে...'
                       : `অর্ডার কনফার্ম করুন · ${formatBDT(cartTotals.totalBdt)}`}
                   </button>
+
+                  {!customerUser && (
+                    <button
+                      type="button"
+                      onClick={() => triggerGoogleSignIn('/checkout')}
+                      className="w-full py-2.5 px-4 bg-white border border-[#E5E7EB] hover:border-[#111111] text-[#111111] text-xs sm:text-sm font-medium rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <GoogleGIcon className="w-4 h-4" />
+                      <span>Google দিয়ে সাইন ইন (ঐচ্ছিক)</span>
+                    </button>
+                  )}
                 </form>
               )}
             </div>

@@ -554,11 +554,10 @@ app.put('/api/admin/cms', async (req, res) => {
 });
 
 // =========================================================================
-// 5. ORDERS, PROFILE & ZERO-PRICE-TAMPERING CHECKOUT (Mandatory Google Login)
+// 5. ORDERS, PROFILE & ZERO-PRICE-TAMPERING CHECKOUT (Guest allowed, Google optional)
 // =========================================================================
 app.post('/api/orders', orderLimiter, async (req, res) => {
-  const session = requireAuth(req, res);
-  if (!session) return;
+  const session = getRequestSession(req); // null = guest checkout
   if (!isDatabaseConfigured()) {
     res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' });
     return;
@@ -628,8 +627,8 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       )`,
       [
         orderId,
-        session.userId,
-        session.email,
+        session && session.userId !== 'env-admin' ? session.userId : null,
+        session?.email || '',
         data.customerName,
         data.phone,
         data.division,
@@ -661,8 +660,8 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       );
     }
 
-    // Save customer's default shipping details for convenience on next order
-    await db.query(
+    // Save customer's default shipping details for convenience on next order (signed-in only)
+    if (session && session.userId !== 'env-admin') await db.query(
       `UPDATE chair_angan_users
        SET phone = $1, default_division = $2, default_district = $3, default_upazila = $4, default_address = $5, updated_at = NOW()
        WHERE id = $6`,
@@ -671,8 +670,8 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
 
     const createdOrder: Order = {
       id: orderId,
-      customerUserId: session.userId,
-      customerEmail: session.email,
+      customerUserId: session && session.userId !== 'env-admin' ? session.userId : undefined,
+      customerEmail: session?.email || '',
       customerName: data.customerName,
       phone: data.phone,
       division: data.division,

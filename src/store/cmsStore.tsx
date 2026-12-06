@@ -791,15 +791,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   const placeOrder = useCallback(
     async (input: PlaceOrderInput): Promise<{ ok: boolean; order?: Order; error?: string }> => {
-      // Mandatory Google Sign-In enforcement across both Backend & Preview Mode
-      if (!customerUser) {
-        setIsAuthModalOpen(true);
-        return {
-          ok: false,
-          error: 'অর্ডার কনফার্ম করার জন্য অনুগ্রহ করে প্রথমে Google দিয়ে সাইন ইন করুন।',
-        };
-      }
-
+      // Guest checkout allowed; Google sign-in is optional (autofill + My Orders).
       if ((backendStatus.backendActive && backendStatus.dbConfigured) || IS_HOSTED_PRODUCTION) {
         try {
           const res = await fetch('/api/orders', {
@@ -818,7 +810,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           });
           const data = (await res.json()) as { ok?: boolean; order?: Order; error?: string };
           if (!res.ok || !data.ok || !data.order) {
-            if (res.status === 401) {
+            if (res.status === 401 && customerUser) {
               setCustomerUser(null);
               clearClientUiHintCookie();
               try {
@@ -829,6 +821,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             }
             return { ok: false, error: data.error || 'অর্ডার সম্পন্ন করা যায়নি।' };
           }
+          if (customerUser) {
           const updatedCustomer: CustomerAccount = {
             ...customerUser,
             name: input.customerName.trim(),
@@ -843,6 +836,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(updatedCustomer));
           } catch {
             // ignore
+          }
           }
           setRemoteMyOrders((prev) => [data.order!, ...prev]);
           setState((prev) => ({ ...prev, orders: [data.order!, ...prev.orders] }));
@@ -889,8 +883,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
       const newOrder: Order = {
         id: orderId,
-        customerUserId: customerUser.id,
-        customerEmail: customerUser.email,
+        customerUserId: customerUser?.id,
+        customerEmail: customerUser?.email || '',
         customerName: input.customerName.trim(),
         phone: risk.normalizedPhone,
         division: input.division,
@@ -915,7 +909,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
       window.localStorage.setItem(LAST_ORDER_TS_KEY, String(Date.now()));
 
-      // Update saved customer delivery profile locally
+      // Update saved customer delivery profile locally (signed-in only)
+      if (customerUser) {
       const updatedCustomer: CustomerAccount = {
         ...customerUser,
         name: input.customerName.trim(),
@@ -930,6 +925,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         window.localStorage.setItem(UI_PROFILE_CACHE_KEY, JSON.stringify(updatedCustomer));
       } catch {
         // ignore
+      }
       }
 
       updateState((prev) => ({

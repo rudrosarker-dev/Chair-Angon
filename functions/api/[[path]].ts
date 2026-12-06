@@ -1106,7 +1106,7 @@ async function ensureSessionUserRow(sql: Sql, session: SessionPayload): Promise<
 }
 
 async function handleCreateOrder(request: Request, env: Env): Promise<Response> {
-  const session = await requireAuth(request, env);
+  const session = await getRequestSession(request, env); // null = guest checkout
   if (!isDatabaseConfigured(env)) {
     return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
   }
@@ -1150,7 +1150,7 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
     }
 
     // Guarantee a valid users.id row exists for this verified session (prevents FK failure after DB resets)
-    const resolvedUserId = await ensureSessionUserRow(sql, session);
+    const resolvedUserId = session ? await ensureSessionUserRow(sql, session) : null;
 
     const deliveryFeeBdt = 0;
     const authoritativeTotalBdt = Math.max(
@@ -1174,7 +1174,7 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
       [
         orderId,
         resolvedUserId,
-        session.email.trim().toLowerCase(),
+        session?.email.trim().toLowerCase() || '',
         data.customerName,
         data.phone,
         data.division,
@@ -1218,8 +1218,8 @@ async function handleCreateOrder(request: Request, env: Env): Promise<Response> 
 
     const createdOrder: Order = {
       id: orderId,
-      customerUserId: resolvedUserId || session.userId,
-      customerEmail: session.email,
+      customerUserId: resolvedUserId || undefined,
+      customerEmail: session?.email || '',
       customerName: data.customerName,
       phone: data.phone,
       division: data.division,
