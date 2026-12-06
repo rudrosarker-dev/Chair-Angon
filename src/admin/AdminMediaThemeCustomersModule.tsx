@@ -18,9 +18,11 @@ import { SafeImage } from '../components/SafeImage';
 import { useCms } from '../store/cmsStore';
 import { formatBDT } from '../utils/commerce';
 import { compressImageUpload } from '../utils/imageOptimizer';
+import { BulkDeleteBar, toggleId } from './BulkDeleteBar';
 
 export function AdminMediaModule() {
-  const { state, updateState, addMediaItem, deleteMediaItem, pushToast } = useCms();
+  const { state, updateState, addMediaItem, deleteMediaItem, bulkDeleteMediaItems, pushToast } = useCms();
+  const [selectedMediaIds, setSelectedMediaIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [nameInput, setNameInput] = useState('');
@@ -132,6 +134,19 @@ export function AdminMediaModule() {
         </form>
       </div>
 
+      <BulkDeleteBar
+        total={filtered.length}
+        selectedCount={filtered.filter((x) => selectedMediaIds.has(x.id)).length}
+        label={`${filtered.length}টি media`}
+        onToggleAll={(checked) => setSelectedMediaIds(checked ? new Set(filtered.map((x) => x.id)) : new Set())}
+        onDelete={() => {
+          const ids = filtered.filter((x) => selectedMediaIds.has(x.id)).map((x) => x.id);
+          if (ids.length && window.confirm(`${ids.length}টি media item delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+            bulkDeleteMediaItems(ids); setSelectedMediaIds(new Set());
+          }
+        }}
+      />
+
       {/* Gallery Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
         {filtered.map((item) => (
@@ -139,8 +154,12 @@ export function AdminMediaModule() {
             key={item.id}
             className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden flex flex-col"
           >
-            <div className="aspect-[4/3] bg-[#F8F9FA]">
+            <div className="aspect-[4/3] bg-[#F8F9FA] relative">
               <SafeImage src={item.url} alt={item.name} className="w-full h-full object-cover" />
+              <input type="checkbox" aria-label={`Select ${item.name}`}
+                checked={selectedMediaIds.has(item.id)}
+                onChange={(e) => setSelectedMediaIds((prev) => toggleId(prev, item.id, e.target.checked))}
+                className="absolute top-2 left-2 w-4 h-4 accent-[#111111] cursor-pointer bg-white rounded" />
             </div>
             <div className="p-3 space-y-2">
               {editingId === item.id ? (
@@ -374,8 +393,10 @@ export function AdminThemeModule() {
 }
 
 export function AdminCustomersModule() {
-  const { state, blockPhoneNumber, unblockPhoneNumber, markMessageRead, deleteContactMessage } =
+  const { state, blockPhoneNumber, unblockPhoneNumber, bulkUnblockPhones, markMessageRead, deleteContactMessage, bulkDeleteContactMessages } =
     useCms();
+  const [selectedMsgIds, setSelectedMsgIds] = useState<Set<string>>(new Set());
+  const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(new Set());
   const [newBlockPhone, setNewBlockPhone] = useState('');
   const [newBlockReason, setNewBlockReason] = useState('');
 
@@ -437,6 +458,18 @@ export function AdminCustomersModule() {
           <Mail className="w-4 h-4 text-[#E05A2B]" />
           <h2 className="text-sm font-semibold">Contact Us Inbox ({state.contactMessages.length})</h2>
         </div>
+        <BulkDeleteBar
+          total={state.contactMessages.length}
+          selectedCount={state.contactMessages.filter((m) => selectedMsgIds.has(m.id)).length}
+          label={`${state.contactMessages.length}টি message`}
+          onToggleAll={(checked) => setSelectedMsgIds(checked ? new Set(state.contactMessages.map((m) => m.id)) : new Set())}
+          onDelete={() => {
+            const ids = state.contactMessages.filter((m) => selectedMsgIds.has(m.id)).map((m) => m.id);
+            if (ids.length && window.confirm(`${ids.length}টি message delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+              bulkDeleteContactMessages(ids); setSelectedMsgIds(new Set());
+            }
+          }}
+        />
         <div className="space-y-3">
           {state.contactMessages.map((msg) => (
             <div
@@ -447,6 +480,10 @@ export function AdminCustomersModule() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <input type="checkbox" aria-label={`Select message from ${msg.name}`}
+                    checked={selectedMsgIds.has(msg.id)}
+                    onChange={(e) => setSelectedMsgIds((prev) => toggleId(prev, msg.id, e.target.checked))}
+                    className="w-4 h-4 accent-[#111111] cursor-pointer" />
                   <span className="font-semibold text-[#111111]">{msg.name}</span>
                   <span className="font-mono-tabular text-[#555B66]">{msg.phone}</span>
                   {msg.email && <span className="text-[#555B66]">· {msg.email}</span>}
@@ -587,15 +624,34 @@ export function AdminCustomersModule() {
             />
           </form>
 
+          <BulkDeleteBar
+            total={state.blockedPhones.length}
+            selectedCount={state.blockedPhones.filter((b) => selectedBlockIds.has(b.id)).length}
+            label={`${state.blockedPhones.length}টি নম্বর`}
+            deleteLabel="Bulk Unblock"
+            onToggleAll={(checked) => setSelectedBlockIds(checked ? new Set(state.blockedPhones.map((b) => b.id)) : new Set())}
+            onDelete={() => {
+              const ids = state.blockedPhones.filter((b) => selectedBlockIds.has(b.id)).map((b) => b.id);
+              if (ids.length && window.confirm(`${ids.length}টি নম্বর unblock করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+                bulkUnblockPhones(ids); setSelectedBlockIds(new Set());
+              }
+            }}
+          />
           <div className="space-y-2">
             {state.blockedPhones.map((b) => (
               <div
                 key={b.id}
                 className="flex items-center justify-between gap-2 p-3 rounded-xl bg-red-50/70 border border-red-200/70 text-xs"
               >
-                <div>
+                <div className="flex items-start gap-2">
+                  <input type="checkbox" aria-label={`Select ${b.phone}`}
+                    checked={selectedBlockIds.has(b.id)}
+                    onChange={(e) => setSelectedBlockIds((prev) => toggleId(prev, b.id, e.target.checked))}
+                    className="w-4 h-4 mt-0.5 accent-[#111111] cursor-pointer" />
+                  <div>
                   <p className="font-mono-tabular font-semibold text-red-900">{b.phone}</p>
                   <p className="text-[11px] text-red-700">{b.reason}</p>
+                  </div>
                 </div>
                 <button
                   type="button"

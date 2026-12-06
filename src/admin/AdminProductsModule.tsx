@@ -7,6 +7,7 @@ import type { Category, Product } from '../types/cms';
 import { formatBDT } from '../utils/commerce';
 import { compressImageUpload } from '../utils/imageOptimizer';
 import { RichTextEditor } from './RichTextEditor';
+import { BulkDeleteBar, toggleId } from './BulkDeleteBar';
 
 function slugify(str: string): string {
   return str
@@ -21,6 +22,7 @@ export function AdminProductsModule() {
     state,
     saveProduct,
     deleteProduct,
+    bulkDeleteProducts,
     saveCategory,
     deleteCategory,
     pushToast,
@@ -33,6 +35,7 @@ export function AdminProductsModule() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [newImgUrl, setNewImgUrl] = useState('');
   const [filterCat, setFilterCat] = useState<string>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,6 +252,19 @@ export function AdminProductsModule() {
         </div>
       </div>
 
+      <BulkDeleteBar
+        total={visibleProducts.length}
+        selectedCount={visibleProducts.filter((x) => selectedIds.has(x.id)).length}
+        label={`${visibleProducts.length}টি product`}
+        onToggleAll={(checked) => setSelectedIds(checked ? new Set(visibleProducts.map((x) => x.id)) : new Set())}
+        onDelete={() => {
+          const ids = visibleProducts.filter((x) => selectedIds.has(x.id)).map((x) => x.id);
+          if (ids.length && window.confirm(`${ids.length}টি product delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+            bulkDeleteProducts(ids); setSelectedIds(new Set());
+          }
+        }}
+      />
+
       {/* Product Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {visibleProducts.map((product) => (
@@ -262,7 +278,13 @@ export function AdminProductsModule() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#555B66]">
-                  <span className="font-mono-tabular">{product.sku}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <input type="checkbox" aria-label={`Select ${product.name}`}
+                      checked={selectedIds.has(product.id)}
+                      onChange={(e) => setSelectedIds((prev) => toggleId(prev, product.id, e.target.checked))}
+                      className="w-4 h-4 accent-[#111111] cursor-pointer" />
+                    <span className="font-mono-tabular">{product.sku}</span>
+                  </span>
                   <span className={product.status === 'active' ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
                     {product.status === 'active' ? 'Active' : 'Draft'}
                   </span>

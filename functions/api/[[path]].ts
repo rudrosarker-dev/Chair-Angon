@@ -1545,6 +1545,33 @@ async function handleAdminOrderEdit(request: Request, env: Env, orderId: string)
   }
 }
 
+async function handleAdminOrdersBulkDelete(request: Request, env: Env): Promise<Response> {
+  await requireAdmin(request, env);
+  const body = (await parseJsonBody(request)) as { ids?: unknown } | null;
+  const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
+  if (ids.length === 0 || ids.length > 100) return jsonResponse({ ok: false, error: 'ids must be 1-100 order ids.' }, 400);
+  if (!isDatabaseConfigured(env)) return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
+  try {
+    await ensureDatabaseSchema(env);
+    const rows = await queryRows(getSql(env), 'DELETE FROM chair_angan_orders WHERE id = ANY($1::text[]) RETURNING id', [ids]);
+    return jsonResponse({ ok: true, deleted: rows.length });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Failed to delete orders.' }, 500);
+  }
+}
+
+async function handleAdminMessageDelete(request: Request, env: Env, id: string): Promise<Response> {
+  await requireAdmin(request, env);
+  if (!isDatabaseConfigured(env)) return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
+  try {
+    await ensureDatabaseSchema(env);
+    await queryRows(getSql(env), 'DELETE FROM chair_angan_contact_messages WHERE id = $1', [id]);
+    return jsonResponse({ ok: true });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Failed to delete message.' }, 500);
+  }
+}
+
 async function handleAdminOrderDelete(request: Request, env: Env, orderId: string): Promise<Response> {
   await requireAdmin(request, env);
   if (!isDatabaseConfigured(env)) return jsonResponse({ ok: false, error: 'DATABASE_URL is not configured.' }, 503);
@@ -1932,6 +1959,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         return jsonResponse({ ok: false, error: 'Too many tracking requests.' }, 429);
       }
       return await handleInvoicePdf(request, env, decodeURIComponent(invoiceMatch[1]));
+    }
+    if (method === 'POST' && path === '/api/admin/orders/bulk-delete') {
+      return await handleAdminOrdersBulkDelete(request, env);
+    }
+    const adminMessageMatch = path.match(/^\/api\/admin\/messages\/([^/]+)$/);
+    if (method === 'DELETE' && adminMessageMatch) {
+      return await handleAdminMessageDelete(request, env, decodeURIComponent(adminMessageMatch[1]));
     }
     const adminOrderMatch = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
     if (method === 'PATCH' && adminOrderMatch) {

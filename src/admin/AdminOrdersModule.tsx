@@ -20,6 +20,7 @@ import { computeCourierFraudRatio } from '../utils/antifraud';
 import { formatBDT, generateOrdersCsv } from '../utils/commerce';
 import { printOrderInvoice } from '../utils/invoice';
 import { isSupabaseConfigured, supabaseBookCourier } from '../utils/supabaseAdapter';
+import { BulkDeleteBar, toggleId } from './BulkDeleteBar';
 
 const STATUS_TABS: Array<'All' | OrderStatus | 'Flagged'> = [
   'All',
@@ -51,6 +52,7 @@ export function AdminOrdersModule() {
     updateOrderStatus,
     editOrder,
     deleteOrder,
+    bulkDeleteOrders,
     assignCourier,
     blockPhoneNumber,
     pushToast,
@@ -62,6 +64,7 @@ export function AdminOrdersModule() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [fraudCheckOrderId, setFraudCheckOrderId] = useState<string | null>(null);
   const [bookingOrderId, setBookingOrderId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [courierDraft, setCourierDraft] = useState<
     Record<string, { partner: CourierPartner; trackingId: string }>
   >({});
@@ -179,6 +182,19 @@ export function AdminOrdersModule() {
         })}
       </div>
 
+      <BulkDeleteBar
+        total={filteredOrders.length}
+        selectedCount={filteredOrders.filter((o) => selectedIds.has(o.id)).length}
+        label={`${filteredOrders.length}টি order`}
+        onToggleAll={(checked) => setSelectedIds(checked ? new Set(filteredOrders.map((o) => o.id)) : new Set())}
+        onDelete={() => {
+          const ids = filteredOrders.filter((o) => selectedIds.has(o.id)).map((o) => o.id);
+          if (ids.length && window.confirm(`${ids.length}টি order permanently delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+            void bulkDeleteOrders(ids); setSelectedIds(new Set());
+          }
+        }}
+      />
+
       {/* Orders List */}
       <div className="space-y-4">
         {filteredOrders.length === 0 ? (
@@ -205,6 +221,10 @@ export function AdminOrdersModule() {
                 <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2.5">
+                      <input type="checkbox" aria-label={`Select order ${order.id}`}
+                        checked={selectedIds.has(order.id)}
+                        onChange={(e) => setSelectedIds((prev) => toggleId(prev, order.id, e.target.checked))}
+                        className="w-4 h-4 accent-[#111111] cursor-pointer" />
                       <span className="font-mono-tabular text-sm font-bold text-[#111111]">
                         {order.id}
                       </span>
@@ -270,7 +290,7 @@ export function AdminOrdersModule() {
                       <Pencil className="w-3.5 h-3.5" /><span>Edit</span>
                     </button>
                     <button type="button"
-                      onClick={() => { if (window.confirm(`Order ${order.id} permanently delete করবেন? এটা ফেরত আনা যাবে না।`)) void deleteOrder(order.id); }}
+                      onClick={() => { if (window.confirm(`Order ${order.id} delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) void deleteOrder(order.id); }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-red-200 text-red-700 rounded-lg hover:bg-red-50 cursor-pointer">
                       <Trash2 className="w-3.5 h-3.5" /><span>Delete</span>
                     </button>

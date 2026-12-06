@@ -1084,6 +1084,21 @@ app.patch('/api/admin/orders/:id', async (req, res) => {
   }
 });
 
+app.post('/api/admin/orders/bulk-delete', async (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  if (!isDatabaseConfigured()) { res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' }); return; }
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.filter((x: unknown) => typeof x === 'string' && x.length > 0))] : [];
+  if (ids.length === 0 || ids.length > 100) { res.status(400).json({ ok: false, error: 'ids must be 1-100 order ids.' }); return; }
+  try {
+    await ensureDatabaseSchema();
+    const result = await getDbPool().query('DELETE FROM chair_angan_orders WHERE id = ANY($1::text[])', [ids]);
+    res.json({ ok: true, deleted: result.rowCount });
+  } catch {
+    res.status(500).json({ ok: false, error: 'Failed to delete orders.' });
+  }
+});
+
 app.delete('/api/admin/orders/:id', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -1320,6 +1335,19 @@ app.patch('/api/admin/messages/:id/read', async (req, res) => {
     res.json({ ok: true });
   } catch {
     res.status(500).json({ ok: false, error: 'Failed to update message.' });
+  }
+});
+
+app.delete('/api/admin/messages/:id', async (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  if (!isDatabaseConfigured()) { res.status(503).json({ ok: false, error: 'DATABASE_URL is not configured.' }); return; }
+  try {
+    await ensureDatabaseSchema();
+    await getDbPool().query('DELETE FROM chair_angan_contact_messages WHERE id = $1', [req.params.id]);
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ ok: false, error: 'Failed to delete message.' });
   }
 });
 

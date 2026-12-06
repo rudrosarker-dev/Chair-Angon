@@ -106,6 +106,9 @@ export interface ToastItem {
   id: string;
   message: string;
   tone: 'success' | 'error' | 'info';
+  actionLabel?: string;
+  onAction?: () => void;
+  onDismiss?: () => void;
 }
 
 export interface BackendStatus {
@@ -195,6 +198,12 @@ interface CmsContextValue {
     items: Array<{ productId: string; variantName?: string; quantity: number }>;
   }) => Promise<boolean>;
   deleteOrder: (orderId: string) => Promise<boolean>;
+  bulkDeleteOrders: (ids: string[]) => Promise<boolean>;
+  bulkDeleteProducts: (ids: string[]) => void;
+  bulkDeleteCoupons: (ids: string[]) => void;
+  bulkDeleteMediaItems: (ids: string[]) => void;
+  bulkDeleteContactMessages: (ids: string[]) => void;
+  bulkUnblockPhones: (ids: string[]) => void;
   assignCourier: (orderId: string, partner: CourierPartner, trackingId: string) => void;
   blockPhoneNumber: (phone: string, reason: string) => void;
   unblockPhoneNumber: (id: string) => void;
@@ -234,7 +243,7 @@ interface CmsContextValue {
 
   // Toasts
   toasts: ToastItem[];
-  pushToast: (message: string, tone?: 'success' | 'error' | 'info') => void;
+  pushToast: (message: string, tone?: 'success' | 'error' | 'info', opts?: { actionLabel?: string; onAction?: () => void; onDismiss?: () => void; durationMs?: number }) => void;
   dismissToast: (id: string) => void;
 }
 
@@ -308,19 +317,58 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
 
   const pushToast = useCallback(
-    (message: string, tone: 'success' | 'error' | 'info' = 'success') => {
+    (message: string, tone: 'success' | 'error' | 'info' = 'success',
+     opts?: { actionLabel?: string; onAction?: () => void; onDismiss?: () => void; durationMs?: number }) => {
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+      setToasts((prev) => [...prev.slice(-3), { id, message, tone, actionLabel: opts?.actionLabel, onAction: opts?.onAction, onDismiss: opts?.onDismiss }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 3600);
+      }, opts?.durationMs ?? 3600);
+      return id;
     },
     []
   );
 
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
+    setToasts((prev) => {
+      const t = prev.find((item) => item.id === id);
+      t?.onDismiss?.();
+      return prev.filter((item) => item.id !== id);
+    });
   }, []);
+
+  // Delayed-commit deletes: item hidden instantly, real delete after 10s.
+  // Undo restores; pagehide/close flushes pending commits (keepalive fetch).
+  const pendingDeletesRef = useRef(new Map<string, { commit: (flush?: boolean) => void; timer: number }>());
+  useEffect(() => {
+    const flush = () => { pendingDeletesRef.current.forEach((p) => p.commit(true)); };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
+  const scheduleUndoDelete = useCallback(
+    (label: string, restore: () => void, commit: (flush?: boolean) => void) => {
+      const key = `del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      let settled = false;
+      const finish = (flush = false) => {
+        if (settled) return; settled = true;
+        const p = pendingDeletesRef.current.get(key);
+        if (p) window.clearTimeout(p.timer);
+        pendingDeletesRef.current.delete(key);
+        commit(flush);
+      };
+      const timer = window.setTimeout(() => finish(false), 10000);
+      pendingDeletesRef.current.set(key, { commit: finish, timer });
+      pushToast(`${label} — ১০ সেকেন্ডের মধ্যে ফেরত আনা যাবে`, 'info', {
+        durationMs: 10000, actionLabel: 'Undo',
+        onAction: () => {
+          if (settled) return; settled = true;
+          window.clearTimeout(timer); pendingDeletesRef.current.delete(key); restore();
+        },
+        onDismiss: () => finish(false),
+      });
+    },
+    [pushToast]
+  );
 
   // Probe backend health, catalog, & HttpOnly session in ONE parallel roundtrip on boot
   useEffect(() => {
@@ -1041,21 +1089,36 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
   );
 
-  const deleteOrder = useCallback(
-    async (orderId: string) => {
-      if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
-        try {
-          const r = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE', credentials: 'same-origin' });
-          const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-          if (!r.ok || !j?.ok) { pushToast(j?.error || 'Order delete failed.', 'error'); return false; }
-        } catch { pushToast('Order delete failed.', 'error'); return false; }
-      }
-      updateState((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== orderId) }));
-      pushToast(`Order ${orderId} deleted`, 'success');
+  const bulkDeleteOrders = useCallback(
+    async (ids: string[]) => {
+      const unique = [...new Set(ids)].slice(0, 100);
+      if (unique.length === 0) return false;
+      const removed = stateRef.current.orders.filter((o) => unique.includes(o.id));
+      setState((prev) => ({ ...prev, orders: prev.orders.filter((o) => !unique.includes(o.id)) }));
+      scheduleUndoDelete(
+        unique.length === 1 ? `Order ${unique[0]} deleted` : `${unique.length}টি order deleted`,
+        () => setState((prev) => ({ ...prev, orders: [...removed.filter((r) => !prev.orders.some((o) => o.id === r.id)), ...prev.orders] })),
+        (flush) => {
+          if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
+            void fetch('/api/admin/orders/bulk-delete', {
+              method: 'POST', credentials: 'same-origin', keepalive: Boolean(flush),
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: unique }),
+            }).then(async (r) => {
+              const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+              if (!r.ok || !j?.ok) {
+                setState((prev) => ({ ...prev, orders: [...removed.filter((x) => !prev.orders.some((o) => o.id === x.id)), ...prev.orders] }));
+                pushToast(j?.error || 'Order delete failed — ফেরত আনা হয়েছে।', 'error');
+              }
+            }).catch(() => { if (!flush) pushToast('Order delete failed.', 'error'); });
+          }
+        }
+      );
       return true;
     },
-    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
+    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, scheduleUndoDelete]
   );
+
+  const deleteOrder = useCallback((orderId: string) => bulkDeleteOrders([orderId]), [bulkDeleteOrders]);
 
   const assignCourier = useCallback(
     (orderId: string, partner: CourierPartner, trackingId: string) => {
@@ -1111,33 +1174,57 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
   );
 
-  const unblockPhoneNumber = useCallback(
-    (id: string) => {
-      if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
-        void fetch(`/api/admin/blocked-phones/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          credentials: 'same-origin',
+  // Hide now (no catalog sync), commit via updateState after undo window.
+  const undoableCmsDelete = useCallback(
+    <K extends 'products' | 'coupons' | 'mediaLibrary' | 'contactMessages' | 'categories' | 'customPages'>(
+      key: K, ids: string[], label: string, afterCommit?: (flush?: boolean) => void
+    ) => {
+      const removed = (stateRef.current[key] as Array<{ id: string }>).filter((x) => ids.includes(x.id));
+      if (removed.length === 0) return;
+      setState((prev) => ({ ...prev, [key]: (prev[key] as Array<{ id: string }>).filter((x) => !ids.includes(x.id)) }));
+      scheduleUndoDelete(label,
+        () => setState((prev) => ({ ...prev, [key]: [...removed.filter((r) => !(prev[key] as Array<{ id: string }>).some((x) => x.id === r.id)), ...(prev[key] as Array<{ id: string }>)] })),
+        (flush) => {
+          updateState((prev) => ({ ...prev, [key]: (prev[key] as Array<{ id: string }>).filter((x) => !ids.includes(x.id)) }));
+          afterCommit?.(flush);
         });
-      }
-      updateState((prev) => ({
-        ...prev,
-        blockedPhones: prev.blockedPhones.filter((b) => b.id !== id),
-      }));
-      pushToast('Phone number removed from Blocklist', 'success');
     },
-    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, pushToast, updateState]
+    [scheduleUndoDelete, updateState]
   );
 
-  const deleteContactMessage = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        contactMessages: prev.contactMessages.filter((m) => m.id !== id),
-      }));
-      pushToast('Message removed from inbox', 'info');
+  const bulkUnblockPhones = useCallback(
+    (ids: string[]) => {
+      const removed = stateRef.current.blockedPhones.filter((b) => ids.includes(b.id));
+      if (removed.length === 0) return;
+      setState((prev) => ({ ...prev, blockedPhones: prev.blockedPhones.filter((b) => !ids.includes(b.id)) }));
+      scheduleUndoDelete(
+        ids.length === 1 ? 'Phone removed from Blocklist' : `${ids.length}টি নম্বর unblock করা হয়েছে`,
+        () => setState((prev) => ({ ...prev, blockedPhones: [...removed, ...prev.blockedPhones] })),
+        (flush) => {
+          if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
+            ids.forEach((id) => void fetch(`/api/admin/blocked-phones/${encodeURIComponent(id)}`,
+              { method: 'DELETE', credentials: 'same-origin', keepalive: Boolean(flush) }));
+          }
+        });
     },
-    [pushToast, updateState]
+    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, scheduleUndoDelete]
   );
+
+  const unblockPhoneNumber = useCallback((id: string) => bulkUnblockPhones([id]), [bulkUnblockPhones]);
+
+  const bulkDeleteContactMessages = useCallback(
+    (ids: string[]) => undoableCmsDelete('contactMessages', ids,
+      ids.length === 1 ? 'Message deleted' : `${ids.length}টি message deleted`,
+      (flush) => {
+        if (backendStatus.backendActive && backendStatus.dbConfigured && adminToken) {
+          ids.forEach((id) => void fetch(`/api/admin/messages/${encodeURIComponent(id)}`,
+            { method: 'DELETE', credentials: 'same-origin', keepalive: Boolean(flush) }));
+        }
+      }),
+    [adminToken, backendStatus.backendActive, backendStatus.dbConfigured, undoableCmsDelete]
+  );
+
+  const deleteContactMessage = useCallback((id: string) => bulkDeleteContactMessages([id]), [bulkDeleteContactMessages]);
 
   const saveProduct = useCallback(
     (product: Product) => {
@@ -1155,16 +1242,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [pushToast, updateState]
   );
 
-  const deleteProduct = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        products: prev.products.filter((p) => p.id !== id),
-      }));
-      pushToast('Product deleted', 'info');
-    },
-    [pushToast, updateState]
+  const bulkDeleteProducts = useCallback(
+    (ids: string[]) => undoableCmsDelete('products', ids, ids.length === 1 ? 'Product deleted' : `${ids.length}টি product deleted`),
+    [undoableCmsDelete]
   );
+
+  const deleteProduct = useCallback((id: string) => bulkDeleteProducts([id]), [bulkDeleteProducts]);
 
   const saveCategory = useCallback(
     (category: Category) => {
@@ -1182,16 +1265,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [pushToast, updateState]
   );
 
-  const deleteCategory = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        categories: prev.categories.filter((c) => c.id !== id),
-      }));
-      pushToast('Category deleted', 'info');
-    },
-    [pushToast, updateState]
-  );
+  const deleteCategory = useCallback((id: string) => undoableCmsDelete('categories', [id], 'Category deleted'), [undoableCmsDelete]);
 
   const saveCoupon = useCallback(
     (coupon: Coupon) => {
@@ -1209,16 +1283,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [pushToast, updateState]
   );
 
-  const deleteCoupon = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        coupons: prev.coupons.filter((c) => c.id !== id),
-      }));
-      pushToast('Coupon deleted', 'info');
-    },
-    [pushToast, updateState]
+  const bulkDeleteCoupons = useCallback(
+    (ids: string[]) => undoableCmsDelete('coupons', ids, ids.length === 1 ? 'Coupon deleted' : `${ids.length}টি coupon deleted`),
+    [undoableCmsDelete]
   );
+
+  const deleteCoupon = useCallback((id: string) => bulkDeleteCoupons([id]), [bulkDeleteCoupons]);
 
   const saveCustomPage = useCallback(
     (page: CustomPage) => {
@@ -1236,16 +1306,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [pushToast, updateState]
   );
 
-  const deleteCustomPage = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        customPages: prev.customPages.filter((p) => p.id !== id),
-      }));
-      pushToast('Custom page deleted', 'info');
-    },
-    [pushToast, updateState]
-  );
+  const deleteCustomPage = useCallback((id: string) => undoableCmsDelete('customPages', [id], 'Custom page deleted'), [undoableCmsDelete]);
 
   const addMediaItem = useCallback(
     (item: MediaItem) => {
@@ -1258,16 +1319,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [pushToast, updateState]
   );
 
-  const deleteMediaItem = useCallback(
-    (id: string) => {
-      updateState((prev) => ({
-        ...prev,
-        mediaLibrary: prev.mediaLibrary.filter((m) => m.id !== id),
-      }));
-      pushToast('Media item deleted', 'info');
-    },
-    [pushToast, updateState]
+  const bulkDeleteMediaItems = useCallback(
+    (ids: string[]) => undoableCmsDelete('mediaLibrary', ids, ids.length === 1 ? 'Media item deleted' : `${ids.length}টি media item deleted`),
+    [undoableCmsDelete]
   );
+
+  const deleteMediaItem = useCallback((id: string) => bulkDeleteMediaItems([id]), [bulkDeleteMediaItems]);
 
   const markMessageRead = useCallback(
     (id: string) => {
@@ -1318,6 +1375,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     updateOrderStatus,
     editOrder,
     deleteOrder,
+    bulkDeleteOrders,
+    bulkDeleteProducts,
+    bulkDeleteCoupons,
+    bulkDeleteMediaItems,
+    bulkDeleteContactMessages,
+    bulkUnblockPhones,
     assignCourier,
     blockPhoneNumber,
     unblockPhoneNumber,

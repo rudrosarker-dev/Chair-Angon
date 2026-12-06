@@ -15,9 +15,11 @@ import {
 import { useCms } from '../store/cmsStore';
 import type { Coupon, CustomPage, NavItem } from '../types/cms';
 import { formatBDT } from '../utils/commerce';
+import { BulkDeleteBar, toggleId } from './BulkDeleteBar';
 
 export function AdminCouponsModule() {
-  const { state, saveCoupon, deleteCoupon } = useCms();
+  const { state, saveCoupon, deleteCoupon, bulkDeleteCoupons } = useCms();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<'fixed' | 'percentage'>('fixed');
   const [discountValue, setDiscountValue] = useState(500);
@@ -316,11 +318,25 @@ export function AdminCouponsModule() {
         </form>
       )}
 
+      <BulkDeleteBar
+        total={state.coupons.length}
+        selectedCount={state.coupons.filter((c) => selectedIds.has(c.id)).length}
+        label={`${state.coupons.length}টি coupon`}
+        onToggleAll={(checked) => setSelectedIds(checked ? new Set(state.coupons.map((c) => c.id)) : new Set())}
+        onDelete={() => {
+          const ids = state.coupons.filter((c) => selectedIds.has(c.id)).map((c) => c.id);
+          if (ids.length && window.confirm(`${ids.length}টি coupon delete করবেন? ১০ সেকেন্ডের মধ্যে Undo করা যাবে।`)) {
+            bulkDeleteCoupons(ids); setSelectedIds(new Set());
+          }
+        }}
+      />
+
       {/* Active Coupons Table */}
       <div className="bg-white border border-[#E5E7EB] rounded-2xl overflow-x-auto">
         <table className="w-full text-xs sm:text-sm min-w-[660px]">
           <thead>
             <tr className="border-b border-[#E5E7EB] text-left text-[#555B66] bg-[#F8F9FA]/50">
+              <th className="p-3.5 font-semibold w-10"><span className="sr-only">Select</span></th>
               <th className="p-3.5 font-semibold">Code</th>
               <th className="p-3.5 font-semibold">Discount</th>
               <th className="p-3.5 font-semibold">Min Order</th>
@@ -333,6 +349,10 @@ export function AdminCouponsModule() {
           <tbody className="divide-y divide-[#E5E7EB]/60">
             {state.coupons.map((c) => (
               <tr key={c.id} className="hover:bg-[#F8F9FA]/40">
+                <td className="p-3.5"><input type="checkbox" aria-label={`Select coupon ${c.code}`}
+                  checked={selectedIds.has(c.id)}
+                  onChange={(e) => setSelectedIds((prev) => toggleId(prev, c.id, e.target.checked))}
+                  className="w-4 h-4 accent-[#111111] cursor-pointer" /></td>
                 <td className="p-3.5 font-mono-tabular font-bold text-[#111111]">{c.code}</td>
                 <td className="p-3.5 tabular-nums">
                   {c.discountType === 'percentage' ? `${c.discountValue}%` : formatBDT(c.discountValue)}
