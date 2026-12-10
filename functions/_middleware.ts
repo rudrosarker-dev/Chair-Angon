@@ -5,6 +5,7 @@
 // marketing settings in Neon, cached briefly per isolate.
 import { neon } from '@neondatabase/serverless';
 import { INITIAL_CMS_STATE } from '../src/data/seedData';
+import { injectCanonical } from '../shared/canonical';
 import { injectVerificationTags, type VerificationTags } from '../shared/verificationTags';
 
 interface Env {
@@ -59,7 +60,9 @@ export async function onRequest(context: MiddlewareContext): Promise<Response> {
       response.clone().text(),
       loadVerificationTags(context.env),
     ]);
-    const injected = injectVerificationTags(html, marketing);
+    // Also rewrite the homepage canonical baked into index.html to this
+    // route, so each page self-canonicalises in the served HTML.
+    const injected = injectCanonical(injectVerificationTags(html, marketing), url.pathname);
     if (injected === html) return response;
     const headers = new Headers(response.headers);
     headers.delete('content-length');

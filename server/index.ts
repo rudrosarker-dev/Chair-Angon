@@ -9,6 +9,7 @@ import type { CmsState, CourierPartner, Order } from '../src/types/cms';
 import { computeOrderTotals } from '../src/utils/commerce';
 import { sanitizeRichHtml, sanitizeSafeImageSrc } from '../src/utils/security';
 import { generateInvoicePdf } from '../shared/invoicePdf';
+import { injectCanonical } from '../shared/canonical';
 import { injectVerificationTags, type VerificationTags } from '../shared/verificationTags';
 import { ensureDatabaseSchema, getDbPool, isDatabaseConfigured } from './db';
 import {
@@ -1493,7 +1494,7 @@ if (fs.existsSync(distDir)) {
     return marketing;
   }
 
-  async function serveIndexHtml(_req: Request, res: Response) {
+  async function serveIndexHtml(req: Request, res: Response) {
     try {
       const [html, marketing] = await Promise.all([
         fs.promises.readFile(indexHtmlPath, 'utf8'),
@@ -1501,7 +1502,9 @@ if (fs.existsSync(distDir)) {
       ]);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
-      res.send(injectVerificationTags(html, marketing));
+      // index.html carries the homepage canonical; rewrite it (and og:url)
+      // to this route so each page self-canonicalises in the served HTML.
+      res.send(injectCanonical(injectVerificationTags(html, marketing), req.path));
     } catch {
       res.sendFile(indexHtmlPath);
     }

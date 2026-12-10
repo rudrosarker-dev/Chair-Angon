@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { canonicalUrlForPath } from '../../shared/canonical';
 import { serializeJsonLd } from '../utils/security';
 
 interface SeoHeadProps {
@@ -45,7 +46,10 @@ export function SeoHead({
       setMeta('name', 'msvalidate.01', bingVerification);
     }
 
-    const canonicalHref = `${window.location.origin}${canonicalPath ?? window.location.pathname}`;
+    // Always the production origin (not window.location.origin, which would
+    // canonicalise pages.dev/preview hosts to themselves). The server already
+    // rewrites this in served HTML; this keeps SPA navigation in sync.
+    const canonicalHref = canonicalUrlForPath(canonicalPath ?? window.location.pathname);
     let canonical = document.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
@@ -53,6 +57,7 @@ export function SeoHead({
       document.head.appendChild(canonical);
     }
     canonical.setAttribute('href', canonicalHref);
+    setMeta('property', 'og:url', canonicalHref);
 
     // Inject \u003c-escaped JSON-LD scripts cleanly
     const existing = document.querySelectorAll('script[data-chairangan-jsonld="true"]');
